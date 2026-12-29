@@ -9,7 +9,6 @@ members = [
     "crates/bene-api",
     "crates/bene-cli",
     "crates/bene-server",
-    "crates/lambda-http",
 ]
 
 [workspace.package]
@@ -19,22 +18,16 @@ edition = "2021"
 [workspace.dependencies]
 anyhow = "1"
 async-trait = "0.1"
-aws-config = "1.5"
-aws-sdk-dynamodb = "1.54"
 axum = { version = "0.7" }
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive", "env"] }
 dirs = "5"
-lambda_http = "0.13"
-lambda_runtime = "0.13"
-aws_lambda_events = "0.15"
 rand = "0.8"
 reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "1"
 tokio = { version = "1", features = ["full"] }
-tower-http = { version = "0.5", features = ["trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1", features = ["v4", "serde"] }

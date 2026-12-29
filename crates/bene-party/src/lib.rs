@@ -378,7 +378,6 @@ fn map_store(err: StoreError) -> PartyError {
         StoreError::Rate | StoreError::Quota | StoreError::Throttled | StoreError::Exists => {
             PartyError::Limited
         }
-        StoreError::Aws(_) => PartyError::Limited,
     }
 }
 

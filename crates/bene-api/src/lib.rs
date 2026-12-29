@@ -5,22 +5,13 @@ mod stream_hub;
 pub use routes::{router, AppState};
 pub use stream_hub::StreamHub;
 
-use aws_config::BehaviorVersion;
-use aws_sdk_dynamodb::Client as DdbClient;
 use bene_core::limit::Set;
 use bene_party::Service;
-use bene_store::{DynamoStore, MemoryStore, Store};
+use bene_store::{MemoryStore, Store};
 use std::sync::Arc;
 
-pub async fn state_from_env() -> AppState {
-    let table = std::env::var("BENE_TABLE_NAME").ok();
-    let store: Arc<dyn Store> = if let Some(table) = table.filter(|t| !t.is_empty()) {
-        let cfg = aws_config::load_defaults(BehaviorVersion::latest()).await;
-        let client = DdbClient::new(&cfg);
-        Arc::new(DynamoStore { client, table })
-    } else {
-        Arc::new(MemoryStore::new())
-    };
+pub fn state_from_env() -> AppState {
+    let store: Arc<dyn Store> = Arc::new(MemoryStore::new());
     let parties = Arc::new(Service {
         store: store.clone(),
         limits: Set::default_limits(),
