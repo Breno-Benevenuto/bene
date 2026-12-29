@@ -4,7 +4,6 @@ use bene_core::id::new_session_id;
 use bene_core::playback::{PlaybackState, Track};
 use bene_core::session::{valid_nickname, valid_session};
 use bene_party::View;
-use bene_provider::resolve_query;
 use chrono::Utc;
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
@@ -17,9 +16,12 @@ use std::time::Duration;
 struct Cli {
     #[arg(long, global = true)]
     api: Option<String>,
-    /// Player local (yt-dlp no PC). Padrão: stream do bene-server.
+    /// Toca áudio neste PC (yt-dlp + player local).
     #[arg(long, global = true, env = "BENE_LOCAL_PLAYBACK")]
     local_playback: bool,
+    /// Escuta o stream HTTP do servidor neste PC (ffplay).
+    #[arg(long, global = true, env = "BENE_LISTEN")]
+    listen: bool,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -40,7 +42,7 @@ enum Cmd {
     Leave,
     Members,
     Status,
-    /// Host: resolve e toca na party. Sem argumentos: sincroniza faixa atual.
+    /// Host: pede música ao servidor. Sem argumentos: mostra faixa atual.
     Play {
         #[arg(trailing_var_arg = true)]
         query: Vec<String>,
@@ -48,7 +50,7 @@ enum Cmd {
     Pause,
     Resume,
     Skip,
-    /// Adiciona música à fila (resolve via yt-dlp).
+    /// Adiciona música à fila (servidor resolve).
     Add {
         query: Vec<String>,
     },
@@ -79,9 +81,11 @@ struct FileConfig {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
+    let listen = cli.listen;
+    let local_playback = cli.local_playback;
     let mut cfg = load_config()?;
-    if let Some(api) = cli.api {
-        cfg.api_base_url = api;
+    if let Some(ref api) = cli.api {
+        cfg.api_base_url = api.clone();
     }
     if cfg.session_id.is_empty() {
         cfg.session_id = new_session_id();
@@ -166,40 +170,34 @@ async fn main() -> Result<()> {
                 let mut view = client.get(&code).await?;
                 if view.playback.current.is_none() {
                     if !view.you_are_host {
-                        bail!(
-                            "nada tocando; aguarde o host ou use `bene play` quando houver faixa"
-                        );
+                        bail!("nada tocando na party — aguarde o host");
                     }
                     if view.playback.queue.is_empty() {
                         bail!("fila vazia — use `bene add <busca>` ou `bene play <busca>`");
                     }
                     view = client.control(&code, "play").await?;
                 }
-                let track = view
-                    .playback
-                    .current
-                    .clone()
-                    .context("nada tocando na party")?;
-                if view.playback.paused {
-                    println!("Party pausada; use bene resume.");
-                    return Ok(());
+                if let Some(track) = view.playback.current.as_ref() {
+                    print_now_playing(track);
+                    if view.playback.paused {
+                        println!("(pausado)");
+                    } else {
+                        print_server_notice();
+                    }
                 }
-                println!("Sincronizando…");
-                print_now_playing(&track);
-                run_playback_loop(client.clone(), &cfg, code, cli.local_playback).await?;
             } else {
                 let view = client.get(&code).await?;
                 if !view.you_are_host {
-                    bail!(
-                        "só o host pode pedir música; use `bene play` sem texto para sincronizar"
-                    );
+                    bail!("só o host pode pedir música");
                 }
-                println!("Resolvendo «{q}» (yt-dlp)…");
-                let track = resolve_query(&q).map_err(|e| anyhow::anyhow!(e))?;
-                let _view = client.play_track(&code, &track).await?;
-                print_now_playing(&track);
-                run_playback_loop(client.clone(), &cfg, code, cli.local_playback).await?;
+                println!("Pedindo ao servidor: «{q}»…");
+                let view = client.play_query(&code, &q).await?;
+                if let Some(track) = view.playback.current.as_ref() {
+                    print_now_playing(track);
+                    print_server_notice();
+                }
             }
+            maybe_listen(client.clone(), &cfg, &code, listen, local_playback).await?;
         }
         Cmd::Pause => {
             let view = control(&client, &cfg, "pause").await?;
@@ -209,19 +207,22 @@ async fn main() -> Result<()> {
             println!("Pausado na party.");
         }
         Cmd::Resume => {
-            control_and_sync(client.clone(), &cfg, "resume", cli.local_playback).await?
+            control_and_sync(client.clone(), &cfg, "resume", listen, local_playback).await?
         }
-        Cmd::Skip => control_and_sync(client.clone(), &cfg, "skip", cli.local_playback).await?,
+        Cmd::Skip => {
+            control_and_sync(client.clone(), &cfg, "skip", listen, local_playback).await?
+        }
         Cmd::Add { query } => {
             let code = active_party(&cfg)?;
             let q = query.join(" ").trim().to_string();
             if q.is_empty() {
                 bail!("uso: bene add <texto ou url>");
             }
-            println!("Resolvendo «{q}» (yt-dlp)…");
-            let track = resolve_query(&q).map_err(|e| anyhow::anyhow!(e))?;
-            let view = client.enqueue_track(&code, &track).await?;
-            print_now_playing(&track);
+            println!("Pedindo ao servidor: «{q}»…");
+            let view = client.enqueue_query(&code, &q).await?;
+            if let Some(t) = view.playback.queue.last() {
+                print_now_playing(&t.track);
+            }
             let pos = view.playback.queue.len();
             println!("Adicionado à fila (posição {pos}).");
         }
@@ -240,8 +241,8 @@ async fn main() -> Result<()> {
             if q.is_empty() {
                 bail!("uso: bene search <texto ou url>");
             }
-            println!("Buscando «{q}» (yt-dlp)…");
-            let track = resolve_query(&q).map_err(|e| anyhow::anyhow!(e))?;
+            println!("Buscando no servidor: «{q}»…");
+            let track = client.resolve(&q).await?;
             print_now_playing(&track);
             if !track.webpage_url.is_empty() {
                 println!("  {}", track.webpage_url);
@@ -255,6 +256,7 @@ async fn control_and_sync(
     client: Arc<ApiClient>,
     cfg: &FileConfig,
     action: &str,
+    listen: bool,
     local_playback: bool,
 ) -> Result<()> {
     let view = control(&client, cfg, action).await?;
@@ -262,12 +264,33 @@ async fn control_and_sync(
         print_now_playing(track);
     }
     if view.playback.current.is_some() && !view.playback.paused {
+        print_server_notice();
         let code = active_party(cfg)?;
-        run_playback_loop(client, cfg, code, local_playback).await?;
+        maybe_listen(client, cfg, &code, listen, local_playback).await?;
     } else {
         println!("Fila vazia / parado.");
     }
     Ok(())
+}
+
+async fn maybe_listen(
+    client: Arc<ApiClient>,
+    cfg: &FileConfig,
+    code: &str,
+    listen: bool,
+    local_playback: bool,
+) -> Result<()> {
+    if local_playback {
+        run_playback_loop(client, cfg, code.to_string(), true).await?;
+    } else if listen {
+        run_playback_loop(client, cfg, code.to_string(), false).await?;
+    }
+    Ok(())
+}
+
+fn print_server_notice() {
+    println!("Áudio no servidor — controle com pause / resume / skip; status com `bene status`.");
+    println!("Neste PC: `--listen` (stream) ou `--local-playback` (player local).");
 }
 
 async fn run_playback_loop(
@@ -478,8 +501,16 @@ struct ApiClient {
 }
 
 #[derive(Deserialize)]
+struct ProviderStatus {
+    name: String,
+    #[serde(rename = "playbackEnabled")]
+    playback_enabled: bool,
+    limitation: String,
+}
+
+#[derive(Deserialize)]
 struct ProviderResp {
-    providers: Vec<bene_provider::Status>,
+    providers: Vec<ProviderStatus>,
 }
 
 impl ApiClient {
@@ -524,21 +555,25 @@ impl ApiClient {
             .error_for_status()?;
         Ok(resp.json().await?)
     }
-    async fn play_track(&self, code: &str, track: &Track) -> Result<View> {
+    async fn play_query(&self, code: &str, query: &str) -> Result<View> {
         let code = code::normalize(code);
-        self.post_json(
+        self.post_json_long(
             &format!("/v1/parties/{code}/play"),
-            serde_json::json!({ "track": track }),
+            serde_json::json!({ "query": query }),
         )
         .await
     }
-    async fn enqueue_track(&self, code: &str, track: &Track) -> Result<View> {
+    async fn enqueue_query(&self, code: &str, query: &str) -> Result<View> {
         let code = code::normalize(code);
-        self.post_json(
+        self.post_json_long(
             &format!("/v1/parties/{code}/queue"),
-            serde_json::json!({ "track": track }),
+            serde_json::json!({ "query": query }),
         )
         .await
+    }
+    async fn resolve(&self, query: &str) -> Result<Track> {
+        self.post_json_long("/v1/resolve", serde_json::json!({ "query": query }))
+            .await
     }
     async fn control(&self, code: &str, action: &str) -> Result<View> {
         let code = code::normalize(code);
@@ -553,7 +588,7 @@ impl ApiClient {
             .error_for_status()?;
         Ok(resp.json().await?)
     }
-    async fn providers(&self) -> Result<Vec<bene_provider::Status>> {
+    async fn providers(&self) -> Result<Vec<ProviderStatus>> {
         let url = format!("{}/v1/providers", self.base);
         let resp = self
             .http()?
@@ -570,9 +605,24 @@ impl ApiClient {
         path: &str,
         body: serde_json::Value,
     ) -> Result<T> {
+        self.post_json_inner(path, body, false).await
+    }
+    async fn post_json_long<T: for<'de> Deserialize<'de>>(
+        &self,
+        path: &str,
+        body: serde_json::Value,
+    ) -> Result<T> {
+        self.post_json_inner(path, body, true).await
+    }
+    async fn post_json_inner<T: for<'de> Deserialize<'de>>(
+        &self,
+        path: &str,
+        body: serde_json::Value,
+        long: bool,
+    ) -> Result<T> {
         let url = format!("{}{path}", self.base);
-        let resp = self
-            .http()?
+        let client = if long { self.http_long()? } else { self.http()? };
+        let resp = client
             .post(url)
             .header("X-Bene-Session", &self.session)
             .json(&body)
