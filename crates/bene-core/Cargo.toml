@@ -1,0 +1,10 @@
+[package]
+name = "bene-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+chrono.workspace = true
+rand.workspace = true
+serde.workspace = true
+uuid.workspace = true

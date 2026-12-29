@@ -1,36 +1,52 @@
-# Decisões de arquitetura — fase 1
+# Decisões de arquitetura — fases 1–2 (Rust)
+
+## Crates
+
+| Crate | Função |
+| --- | --- |
+| `bene-core` | Códigos, limites, modelos, sessão |
+| `bene-party` | Regras de party (host, rate limit, gate) |
+| `bene-store` | `MemoryStore` (dev) e `DynamoStore` (AWS) |
+| `bene-api` | Rotas Axum HTTP + WS local |
+| `bene-realtime` | Hub local e broadcast API Gateway |
+| `bene-provider` | Status Spotify/YouTube (reprodução desabilitada) |
+| `bene-cli` | Binário `bene` |
+| `bene-server` | Binário `bened` (dev) |
+| `lambda-http` | Lambda REST (`bootstrap`) |
+| `lambda-ws` | Lambda WebSocket (`bootstrap`) |
 
 ## Backend
 
-- **Produção prevista:** API Gateway (HTTP + WebSocket) → Lambda → DynamoDB.
-- **Desenvolvimento:** `bened` em Go com store em memória e o mesmo contrato HTTP/WebSocket.
+- **Produção:** API Gateway (HTTP + WebSocket) → Lambda → DynamoDB.
+- **Desenvolvimento:** `bene-server` com `MemoryStore` e WebSocket no mesmo processo.
 
-Toda validação (código de party, rate limit, permissão de host, tamanho de payload) acontece no servidor. O CLI não é fonte de verdade.
+Validação (código, rate limit, host, payload) no servidor. O CLI não é fonte de verdade.
 
 ## Identidade
 
-- Cada instalação do CLI guarda um `sessionId` local em `%AppData%/bene/config.json` (ou equivalente).
-- O backend associa nickname e papel (host/membro) à sessão por party.
-- WebSocket usa o mesmo `sessionId` + `connId` para reconexão futura (fase 2+).
+- CLI persiste `sessionId` em `%AppData%/bene/config.json` (ou equivalente).
+- Header `X-Bene-Session` em todas as chamadas HTTP.
+- WebSocket local: `GET /v1/ws?code=...&session=...`
+- WebSocket AWS: `$connect?code=...&session=...` (connection id = `connId`).
 
 ## Fontes musicais
 
-| Provider | Pesquisa (fase 3) | Reprodução no player terminal |
+| Provider | Pesquisa (fase 3) | Reprodução no terminal |
 | --- | --- | --- |
-| Spotify | API oficial, escopo limitado; Development Mode restrito | **Desabilitada** — Web Playback SDK é browser + Premium; sem download de áudio |
-| YouTube | Metadados via API quando configurado | **Desabilitada** — políticas proíbem download/separação de áudio |
-| Catálogos abertos / licenciados | A implementar | Única via viável para fase 4 |
+| Spotify | API oficial, escopos limitados | **Desabilitada** |
+| YouTube | Metadados se configurado | **Desabilitada** |
+| Catálogos autorizados | A implementar | Via viável na fase 4 |
 
-Interface `MusicProvider` em `internal/provider` permite adicionar fontes sem alterar o núcleo.
+Trait/extensão prevista em `bene-provider` sem acoplar o player.
 
 ## Permissões (v1)
 
-- Host: play, pause, resume, skip, stop (fase 4)
-- Todos: adicionar música (fase 3), ver fila e membros
-- Volume: apenas local (fase 4)
+- Host: play, pause, resume, skip, stop (aceito na API; player na fase 4)
+- Todos: ver membros; fila na fase 3
+- Volume: local (fase 4)
 
 ## Conflitos conhecidos
 
-1. **Sincronização de áudio** exige relógio e estado de play compartilhado; o player local ainda não existe.
-2. **WebSocket + Lambda** impõe connection-minutes mesmo com pouco tráfego — limites de participantes são obrigatórios.
-3. **Spotify/YouTube como única fonte** é inviável para o modelo “áudio no terminal”; o produto precisa de fonte autorizada explícita.
+1. CLI ainda não abre `wss://` automaticamente após `join` (próxima entrega).
+2. WebSocket na AWS cobra connection-minutes — limites em `bene_core::limit`.
+3. Spotify/YouTube não alimentam player de terminal; fonte licenciada necessária.

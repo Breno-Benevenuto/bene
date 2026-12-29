@@ -4,31 +4,53 @@ CLI multiplataforma para parties musicais. Participantes entram com um código d
 
 A infraestrutura prevista é Amazon API Gateway (HTTP e WebSocket), AWS Lambda e Amazon DynamoDB. Usuários do CLI não mantêm servidor.
 
+**Stack:** Rust (workspace Cargo). O código Go foi removido.
+
 ## Estado
 
-Fase 1 em andamento: CLI (`bene`), servidor local (`bened`), API HTTP/WebSocket, store em memória, providers desabilitados e notas de custo/infra.
+Fases **1–2** em Rust: CLI (`bene-cli`), servidor local (`bene-server`), API HTTP/WebSocket (`bene-api`), parties com permissões de host, store em memória e DynamoDB, Lambdas `lambda-http` / `lambda-ws`, providers desabilitados.
 
 Especificação: [docs/especificacao.md](docs/especificacao.md) · Arquitetura: [docs/arquitetura.md](docs/arquitetura.md) · Custos AWS: [docs/custos.md](docs/custos.md)
 
-### Rodar localmente
+### Pré-requisitos
 
-```bash
-go run ./cmd/bened
-go run ./cmd/bene config nickname SeuNome
-go run ./cmd/bene create
-go run ./cmd/bene join ABCDE
-go run ./cmd/bene members
+- [Rust](https://rustup.rs/) (stable)
+- Windows: **Build Tools for Visual Studio** (linker MSVC) **ou** toolchain GNU + MinGW (`dlltool` / `x86_64-w64-mingw32-gcc`)
+- Cross-compile Lambda: alvo `x86_64-unknown-linux-gnu` (WSL, `cargo-zigbuild`, ou `cargo-lambda`)
+
+### Deploy na AWS (console)
+
+[docs/deploy-aws-console.md](docs/deploy-aws-console.md)
+
+```powershell
+.\scripts\build-lambda.ps1
 ```
 
-A meta de custo é permanecer dentro das franquias gratuitas aplicáveis da AWS sempre que possível. Essa meta depende de preços, cotas e elegibilidade da conta, e não é uma garantia.
+### Rodar localmente
+
+```powershell
+cargo run -p bene-server
+cargo run -p bene-cli -- config nickname SeuNome
+cargo run -p bene-cli -- create
+cargo run -p bene-cli -- join ABCDE
+cargo run -p bene-cli -- members
+```
+
+Variável opcional: `BENE_ADDR=127.0.0.1:8787`
+
+### Testes
+
+```powershell
+cargo test --workspace
+```
 
 ## Fases
 
-1. Fundação — estrutura, Go, CLI, infraestrutura como código e comunicação HTTP/WebSocket.
-2. Parties — salas, códigos, entrada, saída e permissões.
-3. Fila — busca, providers e sincronização.
-4. Player — reprodução local de fontes autorizadas e controles.
-5. TUI — interface interativa no terminal.
-6. Estabilização — testes, carga, erros, consumo, documentação e binários.
+1. Fundação — Rust, CLI, infra como código, HTTP/WebSocket (local + Lambda).
+2. Parties — salas, códigos, entrada, saída, permissões, DynamoDB.
+3. Fila — busca, providers, sincronização.
+4. Player — reprodução local autorizada.
+5. TUI — interface interativa.
+6. Estabilização — testes multiplataforma, carga, binários.
 
-Cada fase é implementada e testada antes da seguinte. Antes do código da fase 1, a viabilidade da arquitetura, os preços e cotas da AWS, as bibliotecas Go e as restrições de reprodução precisam ser verificados em fontes oficiais.
+A meta de custo é permanecer dentro das franquias gratuitas aplicáveis da AWS quando possível; isso não é garantia (ver [docs/custos.md](docs/custos.md)).

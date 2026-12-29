@@ -1,0 +1,20 @@
+[package]
+name = "bene-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "bene"
+path = "src/main.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+dirs.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+
+bene-core = { workspace = true }
+bene-provider = { workspace = true }

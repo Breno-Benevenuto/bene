@@ -1,0 +1,15 @@
+[package]
+name = "bene-server"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "bened"
+path = "src/main.rs"
+
+[dependencies]
+axum.workspace = true
+tokio.workspace = true
+tracing-subscriber.workspace = true
+
+bene-api = { workspace = true }

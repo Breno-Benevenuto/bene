@@ -2,7 +2,7 @@
 
 Stack alvo: **API Gateway HTTP** (REST administrativo) + **API Gateway WebSocket** → **Lambda** → **DynamoDB**.
 
-Nenhum recurso foi implantado automaticamente nesta fase. O binário `bened` replica o comportamento localmente.
+Nenhum recurso foi implantado automaticamente nesta fase. O crate `bene-server` (`bened`) replica o comportamento localmente em Rust.
 
 ## Tabela DynamoDB `bene` (design)
 

@@ -1,0 +1,299 @@
+use anyhow::{bail, Context, Result};
+use bene_core::code;
+use bene_core::id::new_session_id;
+use bene_party::View;
+use bene_core::session::{valid_nickname, valid_session};
+use clap::{Parser, Subcommand};
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Parser)]
+#[command(name = "bene", about = "Parties musicais no terminal")]
+struct Cli {
+    #[arg(long, global = true)]
+    api: Option<String>,
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    Config {
+        #[command(subcommand)]
+        cmd: ConfigCmd,
+    },
+    Create {
+        nickname: Option<String>,
+    },
+    Join {
+        code: String,
+        nickname: Option<String>,
+    },
+    Leave,
+    Members,
+    Status,
+    Play,
+    Pause,
+    Resume,
+    Skip,
+    Providers,
+    Search {
+        query: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ConfigCmd {
+    Nickname { name: String },
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct FileConfig {
+    #[serde(rename = "apiBaseUrl")]
+    api_base_url: String,
+    #[serde(rename = "sessionId")]
+    session_id: String,
+    nickname: String,
+    #[serde(rename = "partyCode", skip_serializing_if = "String::is_empty")]
+    party_code: String,
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let cli = Cli::parse();
+    let mut cfg = load_config()?;
+    if let Some(api) = cli.api {
+        cfg.api_base_url = api;
+    }
+    if cfg.session_id.is_empty() {
+        cfg.session_id = new_session_id();
+        save_config(&cfg)?;
+    }
+  if cfg.api_base_url.is_empty() {
+        cfg.api_base_url = "http://127.0.0.1:8787".into();
+    }
+    let client = ApiClient {
+        base: cfg.api_base_url.trim_end_matches('/').to_string(),
+        session: cfg.session_id.clone(),
+    };
+    match cli.cmd {
+        Cmd::Config { cmd } => match cmd {
+            ConfigCmd::Nickname { name } => {
+                if !valid_nickname(&name, 24) {
+                    bail!("nickname inválido");
+                }
+                cfg.nickname = name;
+                save_config(&cfg)?;
+            }
+        },
+        Cmd::Create { nickname } => {
+            let nick = need_nickname(&cfg, nickname)?;
+            let view = client.create(&nick).await?;
+            cfg.nickname = nick;
+            cfg.party_code = view.code.clone();
+            save_config(&cfg)?;
+            println!("Party criada: {}", view.code);
+            if view.you_are_host {
+                println!("Você é o host.");
+            }
+        }
+        Cmd::Join { code, nickname } => {
+            let nick = need_nickname(&cfg, nickname)?;
+            let view = client.join(&code, &nick).await?;
+            cfg.nickname = nick;
+            cfg.party_code = view.code.clone();
+            save_config(&cfg)?;
+            println!("Entrou na party {}", view.code);
+            print_members(&view);
+        }
+        Cmd::Leave => {
+            if cfg.party_code.is_empty() {
+                bail!("nenhuma party ativa");
+            }
+            client.leave(&cfg.party_code).await?;
+            cfg.party_code.clear();
+            save_config(&cfg)?;
+            println!("Saiu da party.");
+        }
+        Cmd::Members => {
+            let code = active_party(&cfg)?;
+            print_members(&client.get(&code).await?);
+        }
+        Cmd::Status => {
+            println!("API: {}", cfg.api_base_url);
+            println!("Nickname: {}", cfg.nickname);
+            if cfg.party_code.is_empty() {
+                println!("Party: (nenhuma)");
+            } else {
+                let view = client.get(&cfg.party_code).await?;
+                println!("Party: {}", view.code);
+                println!("Host: {}", view.you_are_host);
+            }
+            println!("Fontes: reprodução ainda indisponível (fases 3–4).");
+        }
+        Cmd::Play => control(&client, &cfg, "play").await?,
+        Cmd::Pause => control(&client, &cfg, "pause").await?,
+        Cmd::Resume => control(&client, &cfg, "resume").await?,
+        Cmd::Skip => control(&client, &cfg, "skip").await?,
+        Cmd::Providers => {
+            for p in client.providers().await? {
+                println!("- {}: playback={}", p.name, p.playback_enabled);
+                println!("  {}", p.limitation);
+            }
+        }
+        Cmd::Search { .. } => {
+            let _ = client.providers().await?;
+            println!("Busca ainda não configurada. Spotify/YouTube sem reprodução no terminal.");
+        }
+    }
+    Ok(())
+}
+
+struct ApiClient {
+    base: String,
+    session: String,
+}
+
+#[derive(Deserialize)]
+struct ProviderResp {
+    providers: Vec<bene_provider::Status>,
+}
+
+impl ApiClient {
+    async fn create(&self, nickname: &str) -> Result<View> {
+        self.post_json("/v1/parties", serde_json::json!({ "nickname": nickname }))
+            .await
+    }
+    async fn join(&self, code: &str, nickname: &str) -> Result<View> {
+        let code = code::normalize(code);
+        self.post_json(
+            &format!("/v1/parties/{code}/join"),
+            serde_json::json!({ "nickname": nickname }),
+        )
+        .await
+    }
+    async fn leave(&self, code: &str) -> Result<()> {
+        let code = code::normalize(code);
+        let _: serde_json::Value = self
+            .post_json(&format!("/v1/parties/{code}/leave"), serde_json::json!({}))
+            .await?;
+        Ok(())
+    }
+    async fn get(&self, code: &str) -> Result<View> {
+        let code = code::normalize(code);
+        let url = format!("{}/v1/parties/{code}", self.base);
+        let resp = self
+            .http()?
+            .get(url)
+            .header("X-Bene-Session", &self.session)
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(resp.json().await?)
+    }
+    async fn control(&self, code: &str, action: &str) -> Result<()> {
+        let code = code::normalize(code);
+        let url = format!("{}/v1/parties/{code}/control/{action}", self.base);
+        self.http()?
+            .post(url)
+            .header("X-Bene-Session", &self.session)
+            .json(&serde_json::json!({}))
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(())
+    }
+    async fn providers(&self) -> Result<Vec<bene_provider::Status>> {
+        let url = format!("{}/v1/providers", self.base);
+        let resp = self
+            .http()?
+            .get(url)
+            .header("X-Bene-Session", &self.session)
+            .send()
+            .await?
+            .error_for_status()?;
+        let body: ProviderResp = resp.json().await?;
+        Ok(body.providers)
+    }
+    async fn post_json<T: for<'de> Deserialize<'de>>(
+        &self,
+        path: &str,
+        body: serde_json::Value,
+    ) -> Result<T> {
+        let url = format!("{}{path}", self.base);
+        let resp = self
+            .http()?
+            .post(url)
+            .header("X-Bene-Session", &self.session)
+            .json(&body)
+            .send()
+            .await?
+            .error_for_status()?;
+        Ok(resp.json().await?)
+    }
+    fn http(&self) -> Result<reqwest::Client> {
+        reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(15))
+            .build()
+            .context("http client")
+    }
+}
+
+async fn control(client: &ApiClient, cfg: &FileConfig, action: &str) -> Result<()> {
+    let code = active_party(cfg)?;
+    client.control(&code, action).await
+}
+
+fn need_nickname(cfg: &FileConfig, arg: Option<String>) -> Result<String> {
+    if let Some(n) = arg.filter(|s| !s.trim().is_empty()) {
+        return Ok(n.trim().to_string());
+    }
+    if !cfg.nickname.trim().is_empty() {
+        return Ok(cfg.nickname.trim().to_string());
+    }
+    bail!("defina um nickname: bene config nickname <nome>")
+}
+
+fn active_party(cfg: &FileConfig) -> Result<String> {
+    if cfg.party_code.is_empty() {
+        bail!("entre em uma party primeiro");
+    }
+    Ok(cfg.party_code.clone())
+}
+
+fn config_path() -> Result<PathBuf> {
+    let base = dirs::config_dir().context("config dir")?;
+    Ok(base.join("bene").join("config.json"))
+}
+
+fn load_config() -> Result<FileConfig> {
+    let path = config_path()?;
+    if !path.exists() {
+        return Ok(FileConfig::default());
+    }
+    let data = std::fs::read_to_string(path)?;
+    Ok(serde_json::from_str(&data)?)
+}
+
+fn save_config(cfg: &FileConfig) -> Result<()> {
+    let path = config_path()?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if !cfg.session_id.is_empty() && !valid_session(&cfg.session_id) {
+        bail!("session id inválido no config");
+    }
+    std::fs::write(path, serde_json::to_string_pretty(cfg)?)?;
+    Ok(())
+}
+
+fn print_members(view: &View) {
+    for m in &view.members {
+        let tag = if m.self_member == Some(true) {
+            " (você)"
+        } else {
+            ""
+        };
+        println!("- {} [{}]{}", m.nickname, m.role, tag);
+    }
+}
