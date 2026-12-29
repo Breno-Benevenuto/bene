@@ -50,3 +50,5 @@ Trait/extensão prevista em `bene-provider` sem acoplar o player.
 
 1. Spotify/YouTube não alimentam player de terminal; fonte licenciada necessária.
 2. Itens `CONN#` no Dynamo podem existir de deploys antigos com WS; sem rotina nova gravando conexões.
+
+<!-- commit-test -->
