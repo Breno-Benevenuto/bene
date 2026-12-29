@@ -1,44 +1,41 @@
 # BENE
 
-CLI multiplataforma para parties musicais. Participantes entram com um código de convite, montam uma fila coletiva e reproduzem conteúdo autorizado no próprio computador, com sincronização entre os clientes.
+CLI multiplataforma para parties musicais. Participantes entram com um código de convite, montam uma fila coletiva e **escutam o mesmo stream** (playback centralizado), com estado da party no **Supabase**.
 
-A infraestrutura prevista é Amazon API Gateway (HTTP e WebSocket), AWS Lambda e Amazon DynamoDB. Usuários do CLI não mantêm servidor.
+**Stack:** Rust (workspace Cargo). Produção alvo: **Oracle Cloud** (API + áudio) + **Supabase** (Postgres). **Cloudflare Tunnel** opcional (HTTPS sem domínio próprio).
 
-**Stack:** Rust (workspace Cargo). O código Go foi removido.
+Especificação: [docs/especificacao.md](docs/especificacao.md) · Arquitetura: [docs/arquitetura.md](docs/arquitetura.md) · Custos: [docs/custos.md](docs/custos.md)
 
-## Estado
+## Estado do código
 
-Fases **1–2** em Rust: CLI (`bene-cli`), servidor local (`bene-server`), API HTTP (`bene-api`), parties com permissões de host, store em memória e DynamoDB, Lambda `lambda-http`, providers desabilitados. Sem WebSocket — sync por comandos HTTP.
+Fases **1–4 (parcial)** em Rust: CLI, `bene-server`, API HTTP, fila, auto-advance (host, player local legado). **Migração v2:** Postgres/Supabase store, encoder na Oracle, CLI só stream — ver arquitetura.
 
-Especificação: [docs/especificacao.md](docs/especificacao.md) · Arquitetura: [docs/arquitetura.md](docs/arquitetura.md) · Custos AWS: [docs/custos.md](docs/custos.md)
+Infra **AWS** (`infra/terraform`) é **legado**; após `terraform destroy` na conta do projeto, só Oracle + Supabase.
 
-### Pré-requisitos
+## Pré-requisitos (dev)
 
 - [Rust](https://rustup.rs/) (stable)
-- Windows: **Build Tools for Visual Studio** (linker MSVC) **ou** toolchain GNU + MinGW (`dlltool` / `x86_64-w64-mingw32-gcc`)
-- Cross-compile Lambda: alvo `x86_64-unknown-linux-gnu` (WSL, `cargo-zigbuild`, ou `cargo-lambda`)
+- Windows: MSVC ou MinGW para build local
+- [yt-dlp](https://github.com/yt-dlp/yt-dlp) + ffmpeg (dev local e futura VM Oracle)
 
-### Deploy na AWS (console)
-
-[docs/deploy-aws-console.md](docs/deploy-aws-console.md)
-
-```powershell
-.\scripts\build-lambda.ps1
-```
-
-### Rodar localmente
+## Rodar localmente
 
 ```powershell
 cargo run -p bene-server
 cargo run -p bene-cli -- config nickname SeuNome
 cargo run -p bene-cli -- create
 cargo run -p bene-cli -- join ABCDE
-cargo run -p bene-cli -- members
 ```
 
 Variável opcional: `BENE_ADDR=127.0.0.1:8787`
 
-### Testes
+## Produção (alvo v2)
+
+1. VM **Oracle Always Free** com `bened` (API + stream).
+2. Projeto **Supabase** com schema parties/playback (a documentar na migração).
+3. (Opcional) **cloudflared** na VM — URL pública sem comprar domínio.
+
+## Testes
 
 ```powershell
 cargo test --workspace
@@ -46,11 +43,9 @@ cargo test --workspace
 
 ## Fases
 
-1. Fundação — Rust, CLI, infra como código, HTTP/WebSocket (local + Lambda).
-2. Parties — salas, códigos, entrada, saída, permissões, DynamoDB.
-3. Fila — busca, providers, sincronização.
-4. Player — reprodução local autorizada.
-5. TUI — interface interativa.
-6. Estabilização — testes multiplataforma, carga, binários.
-
-A meta de custo é permanecer dentro das franquias gratuitas aplicáveis da AWS quando possível; isso não é garantia (ver [docs/custos.md](docs/custos.md)).
+1. Fundação — Rust, CLI, HTTP.
+2. Parties — salas, host, permissões.
+3. Fila — busca, providers.
+4. Player — local (legado) → **stream Oracle**.
+5. Supabase + Realtime + deploy Oracle.
+6. TUI e estabilização.

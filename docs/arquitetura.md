@@ -1,62 +1,104 @@
-# Decisões de arquitetura — fases 1–2 (Rust)
+# Decisões de arquitetura — produção alvo (v2)
 
-## Crates
+## Visão geral
 
-| Crate | Função |
-| --- | --- |
-| `bene-core` | Códigos, limites, modelos, sessão |
-| `bene-party` | Regras de party (host, rate limit, gate) |
-| `bene-store` | `MemoryStore` (dev) e `DynamoStore` (AWS) |
-| `bene-api` | Rotas Axum **HTTP** |
-| `bene-provider` | Status Spotify/YouTube (reprodução desabilitada) |
-| `bene-cli` | Binário `bene` |
-| `bene-server` | Binário `bened` (dev) |
-| `lambda-http` | Lambda REST (`bootstrap`) |
+O BENE em produção deixa de depender de **API Gateway + Lambda + DynamoDB (AWS)**. O alvo é:
 
-## Backend
+| Camada | Serviço | Função |
+| --- | --- | --- |
+| **Compute** | **Oracle Cloud** (Always Free, VM ARM) | API HTTP (`bene-server` / `bened`) + **playback central** (yt-dlp/ffmpeg, stream HTTP) |
+| **Estado** | **Supabase** (Postgres) | Parties, membros, fila, `playback` (faixa, pause, posição) |
+| **Sync (opcional)** | **Supabase Realtime** | Propagar pause/resume/skip para todos os CLIs sem WebSocket próprio |
+| **Borda HTTPS (opcional)** | **Cloudflare Tunnel** | URL pública **sem domínio próprio** (hostname `*.trycloudflare.com` ou similar) |
 
-- **Produção:** API Gateway **HTTP** → Lambda → DynamoDB (sem WebSocket).
-- **Desenvolvimento:** `bene-server` com `MemoryStore` no mesmo processo.
+Não é obrigatório ter domínio registrado. Cloudflare é **opcional** (dá para expor IP público da Oracle com TLS no Caddy, com mais atrito em certificados).
 
-Validação (código, rate limit, host, payload) no servidor. O CLI não é fonte de verdade.
+```
+CLI (bene) ──HTTPS──► [ Cloudflare Tunnel? ] ──► Oracle VM
+                           │                      ├─ REST /v1/parties/...
+                           │                      ├─ GET /v1/parties/{code}/stream (áudio)
+                           │                      └─ encoder (yt-dlp │ ffmpeg)
+                           │
+CLI ◄── Realtime? ─────────┴──► Supabase Postgres (+ subscriptions)
+```
 
-## UX e sync (decisão de produto)
+Desenvolvimento local continua: `bene-server` + `MemoryStore` (sem Supabase obrigatório).
 
-- **Tudo** que não for “música atual” é **somente por comando** do CLI (join, fila, skip, etc.); a resposta HTTP traz o estado fresco.
-- **Música atual (fase 3+):** único dado que pode atualizar sem comando. O CLI agenda um `GET` (ex. `now-playing`) para quando a faixa **terminar** (duração conhecida no metadado), **sem polling** periódico e **sem WebSocket**.
+Validação (código, rate limit, host, payload) no **servidor Oracle**. O CLI não é fonte de verdade.
+
+## Crates (evolução)
+
+| Crate | Função atual | Direção v2 |
+| --- | --- | --- |
+| `bene-core` | Modelos, limites, sessão, playback | + posição pausada, campos de stream |
+| `bene-party` | Regras de party | Inalterado em conceito |
+| `bene-store` | `MemoryStore`, `DynamoStore` | **`SupabaseStore` / Postgres** (novo); Dynamo legado |
+| `bene-api` | Rotas Axum HTTP | + rota de stream; sem Lambda |
+| `bene-provider` | Resolve metadados (yt-dlp) | Metadados no **add** (CLI ou servidor); **playback no servidor** |
+| `bene-playback` | Player local (WMP/ffplay) | **Encoder + fan-out** na VM; CLI só **consome URL** |
+| `bene-cli` | Comandos + player local | Comandos + **`ffplay` / player no stream URL** |
+| `bene-server` | Dev / **binário de produção na Oracle** | API + motor de áudio no mesmo deploy |
+| `lambda-http` | Lambda AWS | **Legado** — remover após destroy da AWS |
+
+## Playback centralizado (decisão de produto)
+
+- **Uma** instância de encoder por party (ou global) na **Oracle VM**.
+- Host: play / pause / resume / skip alteram o Postgres (via API) **e** o processo de áudio.
+- Convidados: `bene play` anexa ao **mesmo stream** → mesmo instante (dentro da latência de rede).
+- **yt-dlp + ffmpeg** rodam **no servidor**, não na Lambda e não no PC do convidado.
+- Responsabilidade sobre termos das fontes (YouTube etc.) fica com quem opera o servidor (festa pessoal).
+
+## UX e sync
+
+- **Fila, membros, permissões:** HTTP (comandos), como hoje.
+- **Transporte play/pause/posição:** Postgres como fonte de verdade; **Realtime Supabase** recomendado para convidados reagirem ao pause do host (ex.: congelar em 1:30).
+- Sem API Gateway; sem WebSocket custom na Oracle (Realtime opcional via Supabase).
 
 ## Identidade
 
 - CLI persiste `sessionId` em `%AppData%/bene/config.json` (ou equivalente).
 - Header `X-Bene-Session` em todas as chamadas HTTP.
+- Supabase Auth **não** é requisito no MVP (sessão opaca continua).
 
 ## Fontes musicais
 
-| Provider | Pesquisa (fase 3) | Reprodução no terminal |
+| Provider | Metadados (busca/add) | Reprodução |
 | --- | --- | --- |
-| `youtube-ytdlp` | `ytsearch` / URLs via yt-dlp | **Ativo** no CLI (fase 3–4) |
-| Spotify (futuro) | Metadados + mirror | Não implementado |
-| HTTP direto | URLs em `bene play` | Via yt-dlp |
-
-Trait/extensão prevista em `bene-provider` sem acoplar o player.
+| YouTube via yt-dlp | CLI ou servidor | **Stream na Oracle** |
+| Spotify (futuro) | Metadados + mirror | Via fonte reproduzível no encoder |
+| HTTP direto | URL | yt-dlp no servidor |
 
 ## Permissões (v1)
 
-- Host: play, pause, resume, skip, stop (aceito na API; player na fase 4)
-- Todos: ver membros; fila na fase 3
-- Volume: local (fase 4)
+- Host: play, pause, resume, skip, stop
+- Todos: add à fila, ver fila e membros
+- Volume: local no CLI (fora da API)
 
-## Fila FIFO (fase 3)
+## Fila FIFO
 
-- Modelo `QueueItem` em `bene-core` (`track` + `addedBy`); estado em `playback.queue` no `GET /v1/parties/{code}`.
-- `POST /v1/parties/{code}/queue` com `{ "track": … }`: qualquer membro; metadado vem do CLI via yt-dlp (`bene add`).
-- Host: `POST …/control/play` com fila e sem faixa atual remove a cabeça e inicia (`bene play` sem argumentos); `skip` avança para o próximo item.
-- `bene play <busca>` continua tocando imediatamente (`POST …/play`), só para o host.
-- Resolução YouTube: trait/crate `bene-provider` (`ytsearch1:` / URL), estilo Jockie; sem yt-dlp na Lambda.
+Modelo `QueueItem` e rotas HTTP atuais permanecem conceitualmente; persistência migra para **Postgres (Supabase)**.
 
-## Conflitos conhecidos
+## Infra AWS (legado)
 
-1. Spotify/YouTube não alimentam player de terminal; fonte licenciada necessária.
-2. Itens `CONN#` no Dynamo podem existir de deploys antigos com WS; sem rotina nova gravando conexões.
+O diretório `infra/terraform/` descreve o stack **anterior** (DynamoDB, Lambda, API Gateway). A decisão v2 é **destruir** esses recursos após backup do que for necessário.
 
-<!-- commit-test -->
+Procedimento (na máquina com credenciais `terraform-user` e state local):
+
+```powershell
+cd infra\terraform
+terraform init
+terraform destroy
+```
+
+**Não commitar** `terraform.tfstate`, `.terraform/`, `terraform.tfvars`.
+
+## Custos
+
+- **Oracle Always Free + Supabase Free:** meta para festas pequenas — ver nota em `docs/custos.md`.
+- Egress de **áudio** na Oracle é o principal limitador do “grátis” quando há muitos ouvintes ou muitas horas.
+
+## Conflitos / migração em código
+
+1. Implementar `bene-store` Postgres e deploy Oracle (fase de engenharia após docs).
+2. Código atual ainda usa Dynamo/local; produção AWS pode estar ativa até `terraform destroy` na conta do dono.
+3. Player local Windows (WMP) será substituído por cliente de stream no CLI.

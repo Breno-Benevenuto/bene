@@ -1,4 +1,20 @@
-# Estimativa de custo AWS (referência oficial)
+# Custos de infraestrutura
+
+## Alvo v2 (Oracle + Supabase)
+
+| Serviço | Plano típico | Observação |
+| --- | --- | --- |
+| Oracle Cloud VM (ARM Always Free) | US$ 0 | Compute + egress com cota; **stream de áudio** consome banda |
+| Supabase | Free → Pro | Postgres + Realtime; festas pequenas costumam caber no free |
+| Cloudflare Tunnel | Free (opcional) | HTTPS sem domínio próprio |
+
+**Não é garantia de R$ 0** com muitos ouvintes simultâneos ou VM ligada 24/7 fora do Always Free. Monitorar billing na Oracle e limites do Supabase.
+
+O stack **AWS abaixo** é **legado** — destruir com `terraform destroy` em `infra/terraform` quando migrar.
+
+---
+
+# Estimativa de custo AWS (legado — referência oficial)
 
 Esta nota valida a meta de custo do BENE com páginas oficiais da AWS em dezembro de 2026. **Não é garantia de R$ 0,00** — depende da elegibilidade da conta, da região e do uso real.
 

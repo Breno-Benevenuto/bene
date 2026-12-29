@@ -1,4 +1,6 @@
-# Terraform BENE (free-tier oriented)
+# Terraform BENE — **legado AWS** (deprecado)
+
+> **Decisão v2:** produção em **Oracle Cloud + Supabase**. Este stack não é mais o alvo. Execute **`terraform destroy`** na conta que fez o deploy e arquive o state local. Ver `docs/arquitetura.md`.
 
 Provisiona DynamoDB, IAM, Lambda HTTP (`provided.al2023`), API Gateway HTTP.
 
