@@ -6,7 +6,7 @@ Copie o bloco abaixo **integralmente** para um agente novo, sem contexto prévio
 
 ## Prompt de continuação (PT-BR)
 
-Você está trabalhando no repositório **BENE**: CLI multiplataforma para **parties musicais** no terminal. Participantes entram com código de convite, montam fila coletiva e reproduzem áudio **localmente** (via yt-dlp), com estado da party sincronizado pelo backend.
+Você está trabalhando no repositório **BENE**: CLI multiplataforma para **parties musicais** no terminal. Participantes entram com código de convite, montam fila coletiva e **escutam um stream central** (Oracle Cloud), com estado da party no **Supabase (Postgres)**. Cloudflare Tunnel é **opcional** (HTTPS sem domínio próprio).
 
 ### Repositório e ambiente
 
@@ -15,28 +15,29 @@ Você está trabalhando no repositório **BENE**: CLI multiplataforma para **par
 - **Linguagem:** Rust 2021, workspace em `Cargo.toml` com crates em `crates/*`
 - **Documentação:** `README.md`, `docs/especificacao.md`, `docs/arquitetura.md`, `docs/custos.md`, `docs/deploy-aws-console.md`, `infra/terraform/README.md`
 
-### AWS (produção alvo)
+### Produção alvo (v2)
 
-- **Região:** `sa-east-1`
-- **Conta:** `590183856533`
-- **Arquitetura:** **somente HTTP** — **sem WebSocket**
-- **API Gateway HTTP:** `https://9cuaa194ff.execute-api.sa-east-1.amazonaws.com/prod`
-- **DynamoDB:** tabela **`bene`** (estado de parties, membros, playback/fila)
-- **Lambda:** **`bene-http`** (runtime `provided.al2023`, binário Rust `lambda-http` → `bootstrap`)
-- **Importante:** o zip em `dist/bene-http.zip` pode ser **placeholder** até rodar `scripts/build-lambda.ps1` com cross-compile Linux (`x86_64-unknown-linux-gnu`). Ver `infra/terraform/README.md` para Zig / `cargo-zigbuild` / WSL.
+- **Oracle Cloud:** VM Always Free — `bene-server` evoluído (REST + **playback/encoder** yt-dlp/ffmpeg + stream HTTP).
+- **Supabase:** Postgres (parties, fila, playback); **Realtime** opcional para pause/skip entre clientes.
+- **Cloudflare (opcional):** Tunnel na VM — URL pública sem domínio próprio.
+- Ver **`docs/arquitetura.md`** e **`docs/custos.md`**.
 
-### Arquitetura (resumo)
+### AWS (legado — descomissionar)
+
+- Stack Terraform em `infra/terraform/` (API Gateway, Lambda, DynamoDB). **Não** é mais produção alvo.
+- Na máquina com `terraform.tfstate` e credenciais IAM: `cd infra\terraform` → `terraform destroy`.
+- Região histórica: `sa-east-1`. Não commitar state/tfvars.
+
+### Arquitetura (resumo v2)
 
 ```
-CLI (bene) ──HTTP──► API Gateway HTTP ──► Lambda bene-http ──► DynamoDB bene
-     │
-     └── yt-dlp + player local (Windows: WMP/ffplay; não na Lambda)
+CLI ──HTTPS──► [ Cloudflare Tunnel? ] ──► Oracle VM (API + stream)
+                    │                         │
+CLI ◄── Realtime? ──┴── Supabase Postgres ◄────┘
 ```
 
-- **Fonte de verdade:** servidor (Lambda ou `bene-server` local). CLI envia `X-Bene-Session` em todas as requisições.
-- **Config local:** `%AppData%/bene/config.json` (sessionId, nickname, partyCode, apiBaseUrl).
-- **Sync:** tudo exceto “faixa atual” é por **comando** HTTP; para fim de faixa, o desenho prevê `GET` agendado pela duração (sem polling periódico, sem WS).
-- **Providers:** `bene-provider` resolve busca/URL via **yt-dlp no CLI**; Lambda só persiste metadados `Track`.
+- **Dev local:** `bene-server` + `MemoryStore`; player local legado até stream na Oracle.
+- **Config CLI:** `%AppData%/bene/config.json` (`apiBaseUrl` → URL da Oracle ou dev).
 
 ### Crates principais
 

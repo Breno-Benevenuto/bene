@@ -34,16 +34,18 @@ Avaliar integrações com:
 - Spotify.
 - Fontes abertas e catálogos com autorização de reprodução.
 
-**Política de reprodução (decisão do produto — estilo bots Discord):**
+**Política de reprodução (decisão do produto — v2):**
 
-- **v1:** busca por texto ou URL via **yt-dlp** no CLI (`ytsearch:` / YouTube / HTTP direto), metadados na party (DynamoDB), áudio tocado **localmente** em cada máquina.
+- **Produção:** metadados e fila no **Supabase (Postgres)**; **playback centralizado** na **Oracle Cloud** (yt-dlp + ffmpeg na VM, stream HTTP único por party). CLIs **escutam o stream**, não baixam mp3 para disco.
+- **Desenvolvimento:** `bene-server` local + `MemoryStore`; player local legado até o encoder na Oracle estar pronto.
 - **Spotify/Apple links (futuro):** apenas metadados (API oficial) + *mirroring* para fonte reproduzível (mesmo padrão Lavalink/LavaSrc), sem stream direto do Spotify.
-- Não contornar DRM; não hospedar/redistribuir arquivos na AWS (só estado da fila).
+- Não contornar DRM. Não usar AWS para hospedar áudio; estado na Supabase, áudio em trânsito via stream da Oracle (uso pessoal/festa).
 
 **Restrições operacionais:**
 
-- Requer **yt-dlp** (e opcionalmente ffmpeg) instalado no PC de quem toca.
-- Uso pessoal/festa; termos das plataformas são responsabilidade do usuário (mesmo risco de bots de música).
+- **Servidor Oracle:** yt-dlp e ffmpeg no PATH da VM.
+- **CLI:** ffmpeg/ffplay (ou player equivalente) para consumir a URL de stream.
+- Uso pessoal/festa; termos das plataformas são responsabilidade de quem opera o servidor.
 
 A arquitetura deverá permitir adicionar fontes autorizadas sem modificar o núcleo do player.
 
@@ -81,7 +83,7 @@ Após a entrada:
 - Validar o código.
 - Registrar o participante.
 - Resposta HTTP com o estado atual da party.
-- Sincronização adicional **somente por comandos**; para a faixa em reprodução, `GET` agendado no **fim da duração** da música (sem polling, sem WebSocket).
+- **v2:** play/pause/posição sincronizados via estado no Postgres + **Supabase Realtime** (opcional) e **um stream HTTP** comum; ver `docs/arquitetura.md`.
 
 ### Sair
 
