@@ -1,4 +1,5 @@
 use bene_core::playback::Track;
+use bene_core::tools;
 use serde::Deserialize;
 use std::process::Command;
 use thiserror::Error;
@@ -36,7 +37,7 @@ pub fn resolve_query(original: &str) -> Result<Track, ResolveError> {
 }
 
 fn run_ytdlp(target: &str, original_query: &str) -> Result<Track, ResolveError> {
-    let out = Command::new("yt-dlp")
+    let out = Command::new(tools::ytdlp())
         .args(["-j", "--no-playlist", "--no-warnings", target])
         .output()
         .map_err(|e| {

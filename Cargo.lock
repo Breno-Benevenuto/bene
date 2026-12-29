@@ -192,6 +192,7 @@ dependencies = [
  "bene-core",
  "bene-party",
  "bene-playback",
+ "bene-provider",
  "chrono",
  "clap",
  "dirs",

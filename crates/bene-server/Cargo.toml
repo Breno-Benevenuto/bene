@@ -14,3 +14,4 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 bene-api = { workspace = true }
+bene-core = { workspace = true }

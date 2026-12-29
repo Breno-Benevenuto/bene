@@ -15,10 +15,12 @@ pub struct Status {
 }
 
 pub fn list() -> Vec<Status> {
+    let ytdlp = bene_core::tools::ytdlp();
+    let configured = bene_core::tools::executable_available(&ytdlp);
     vec![Status {
         name: "youtube-ytdlp".into(),
         playback_enabled: true,
-        search_configured: command_exists("yt-dlp"),
+        search_configured: configured,
         limitation: "Busca e stream via yt-dlp (mesmo modelo dos bots Discord). Requer yt-dlp no PATH.".into(),
     }]
 }

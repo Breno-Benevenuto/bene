@@ -21,3 +21,4 @@ urlencoding.workspace = true
 bene-core = { workspace = true }
 bene-party = { workspace = true }
 bene-playback = { workspace = true }
+bene-provider = { workspace = true }
