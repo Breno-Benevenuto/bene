@@ -46,6 +46,14 @@ Trait/extensão prevista em `bene-provider` sem acoplar o player.
 - Todos: ver membros; fila na fase 3
 - Volume: local (fase 4)
 
+## Fila FIFO (fase 3)
+
+- Modelo `QueueItem` em `bene-core` (`track` + `addedBy`); estado em `playback.queue` no `GET /v1/parties/{code}`.
+- `POST /v1/parties/{code}/queue` com `{ "track": … }`: qualquer membro; metadado vem do CLI via yt-dlp (`bene add`).
+- Host: `POST …/control/play` com fila e sem faixa atual remove a cabeça e inicia (`bene play` sem argumentos); `skip` avança para o próximo item.
+- `bene play <busca>` continua tocando imediatamente (`POST …/play`), só para o host.
+- Resolução YouTube: trait/crate `bene-provider` (`ytsearch1:` / URL), estilo Jockie; sem yt-dlp na Lambda.
+
 ## Conflitos conhecidos
 
 1. Spotify/YouTube não alimentam player de terminal; fonte licenciada necessária.

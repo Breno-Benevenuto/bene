@@ -60,6 +60,12 @@ resource "aws_apigatewayv2_route" "parties_play" {
   target    = "integrations/${aws_apigatewayv2_integration.http.id}"
 }
 
+resource "aws_apigatewayv2_route" "parties_queue" {
+  api_id    = aws_apigatewayv2_api.http.id
+  route_key = "POST /v1/parties/{code}/queue"
+  target    = "integrations/${aws_apigatewayv2_integration.http.id}"
+}
+
 resource "aws_apigatewayv2_route" "parties_control" {
   api_id    = aws_apigatewayv2_api.http.id
   route_key = "POST /v1/parties/{code}/control/{action}"

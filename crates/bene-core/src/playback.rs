@@ -16,6 +16,13 @@ pub struct Track {
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct QueueItem {
+    pub track: Track,
+    pub added_by: String,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct PlaybackState {
     #[serde(default)]
     pub current: Option<Track>,
@@ -24,7 +31,7 @@ pub struct PlaybackState {
     #[serde(default)]
     pub paused: bool,
     #[serde(default)]
-    pub queue: Vec<Track>,
+    pub queue: Vec<QueueItem>,
 }
 
 impl PlaybackState {
@@ -34,18 +41,72 @@ impl PlaybackState {
         self.paused = false;
     }
 
+    pub fn enqueue(&mut self, track: Track, added_by: String) {
+        self.queue.push(QueueItem { track, added_by });
+    }
+
+    /// Remove queue head and start it when nothing is playing (`control/play`).
+    pub fn start_queue_head_if_idle(&mut self, now: DateTime<Utc>) -> Option<Track> {
+        if self.current.is_some() {
+            return self.current.clone();
+        }
+        let item = self.queue.first()?;
+        let track = item.track.clone();
+        self.queue.remove(0);
+        self.start(track.clone(), now);
+        Some(track)
+    }
+
     pub fn skip(&mut self) -> Option<Track> {
-        if let Some(next) = self.queue.first().cloned() {
+        if let Some(item) = self.queue.first() {
+            let next = item.track.clone();
             self.queue.remove(0);
-            self.current = Some(next);
+            self.current = Some(next.clone());
             self.started_at = Some(Utc::now());
             self.paused = false;
-            self.current.clone()
+            Some(next)
         } else {
             self.current = None;
             self.started_at = None;
             self.paused = false;
             None
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_track(id: &str) -> Track {
+        Track {
+            video_id: id.into(),
+            title: format!("title-{id}"),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn fifo_enqueue_and_skip() {
+        let mut pb = PlaybackState::default();
+        pb.enqueue(sample_track("a"), "alice".into());
+        pb.enqueue(sample_track("b"), "bob".into());
+        assert_eq!(pb.queue.len(), 2);
+        pb.start(sample_track("live"), Utc::now());
+        let next = pb.skip().unwrap();
+        assert_eq!(next.video_id, "a");
+        assert_eq!(pb.queue.len(), 1);
+        assert_eq!(pb.queue[0].track.video_id, "b");
+    }
+
+    #[test]
+    fn start_head_when_idle() {
+        let mut pb = PlaybackState::default();
+        pb.enqueue(sample_track("a"), "u".into());
+        let now = Utc::now();
+        let t = pb.start_queue_head_if_idle(now).unwrap();
+        assert_eq!(t.video_id, "a");
+        assert!(pb.queue.is_empty());
+        assert_eq!(pb.current.as_ref().unwrap().video_id, "a");
     }
 }

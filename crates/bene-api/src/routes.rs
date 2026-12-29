@@ -29,12 +29,13 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/parties/:code/leave", post(leave))
         .route("/v1/parties/:code", get(get_party))
         .route("/v1/parties/:code/play", post(play_track))
+        .route("/v1/parties/:code/queue", post(enqueue))
         .route("/v1/parties/:code/control/:action", post(control))
         .with_state(state)
 }
 
 #[derive(Deserialize)]
-struct PlayBody {
+struct TrackBody {
     track: Track,
 }
 
@@ -111,12 +112,27 @@ async fn play_track(
     State(st): State<AppState>,
     headers: HeaderMap,
     Path(code): Path<String>,
-    Json(body): Json<PlayBody>,
+    Json(body): Json<TrackBody>,
 ) -> Result<Json<View>, Response> {
     let session = session(&headers);
     let view = st
         .parties
         .start_track(&code, &session, body.track)
+        .await
+        .map_err(map_party)?;
+    Ok(Json(view))
+}
+
+async fn enqueue(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(code): Path<String>,
+    Json(body): Json<TrackBody>,
+) -> Result<Json<View>, Response> {
+    let session = session(&headers);
+    let view = st
+        .parties
+        .enqueue_track(&code, &session, body.track)
         .await
         .map_err(map_party)?;
     Ok(Json(view))

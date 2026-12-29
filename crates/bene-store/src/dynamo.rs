@@ -515,6 +515,7 @@ impl Default for PartyDoc {
             },
             members: HashMap::new(),
             nicks: HashMap::new(),
+            playback: PlaybackState::default(),
             version: 0,
             expires_at: 0,
             entity: String::new(),

@@ -197,6 +197,34 @@ impl Service {
         })
     }
 
+    pub async fn enqueue_track(
+        &self,
+        code: &str,
+        session_id: &str,
+        track: Track,
+    ) -> Result<View, PartyError> {
+        let code = code::normalize(code);
+        if !code::valid_code(&code) {
+            return Err(PartyError::Invalid);
+        }
+        self.gate(session_id).await?;
+        let view = self.view(&code, session_id).await?;
+        let added_by = view
+            .members
+            .iter()
+            .find(|m| m.self_member == Some(true))
+            .map(|m| m.nickname.clone())
+            .unwrap_or_else(|| "unknown".into());
+        let mut pb = self.store.get_playback(&code).await.map_err(map_store)?;
+        pb.enqueue(track, added_by);
+        self.store
+            .save_playback(&code, pb)
+            .await
+            .map_err(map_store)?;
+        info!(code = %code, "playback.enqueued");
+        self.view(&code, session_id).await
+    }
+
     pub async fn start_track(
         &self,
         code: &str,
@@ -250,7 +278,9 @@ impl Service {
                 pb.paused = false;
                 pb.queue.clear();
             }
-            "play" => {}
+            "play" => {
+                let _ = pb.start_queue_head_if_idle(Self::now());
+            }
             _ => return Err(PartyError::Invalid),
         }
         self.store
@@ -358,6 +388,61 @@ mod concurrent;
 mod tests {
     use super::*;
     use bene_store::MemoryStore;
+
+    fn track(id: &str) -> Track {
+        Track {
+            video_id: id.into(),
+            title: id.into(),
+            ..Default::default()
+        }
+    }
+
+    #[tokio::test]
+    async fn queue_fifo_skip_and_play_idle() {
+        let store = Arc::new(MemoryStore::new()) as Arc<dyn Store>;
+        let svc = Service {
+            store,
+            limits: Set::default_limits(),
+        };
+        let host = "aaaaaaaaaaaaaaaa";
+        let guest = "bbbbbbbbbbbbbbbb";
+        let v = svc.create(host, "Host").await.unwrap();
+        svc.join(&v.code, guest, "Guest").await.unwrap();
+        svc.enqueue_track(&v.code, guest, track("q1")).await.unwrap();
+        svc.enqueue_track(&v.code, host, track("q2")).await.unwrap();
+        let view = svc.get(&v.code, guest).await.unwrap();
+        assert_eq!(view.playback.queue.len(), 2);
+        assert_eq!(view.playback.queue[0].track.video_id, "q1");
+        assert_eq!(view.playback.queue[0].added_by, "Guest");
+        let view = svc.control(&v.code, host, "play").await.unwrap();
+        let cur = view.playback.current.as_ref().unwrap();
+        assert_eq!(cur.video_id, "q1");
+        assert_eq!(view.playback.queue.len(), 1);
+        let view = svc.control(&v.code, host, "skip").await.unwrap();
+        assert_eq!(
+            view.playback.current.as_ref().unwrap().video_id,
+            "q2"
+        );
+        assert!(view.playback.queue.is_empty());
+    }
+
+    #[tokio::test]
+    async fn member_can_enqueue_not_start() {
+        let store = Arc::new(MemoryStore::new()) as Arc<dyn Store>;
+        let svc = Service {
+            store,
+            limits: Set::default_limits(),
+        };
+        let host = "aaaaaaaaaaaaaaaa";
+        let guest = "bbbbbbbbbbbbbbbb";
+        let v = svc.create(host, "Host").await.unwrap();
+        svc.join(&v.code, guest, "Guest").await.unwrap();
+        svc.enqueue_track(&v.code, guest, track("x")).await.unwrap();
+        assert!(matches!(
+            svc.start_track(&v.code, guest, track("y")).await,
+            Err(PartyError::Forbidden)
+        ));
+    }
 
     #[tokio::test]
     async fn host_transfer() {

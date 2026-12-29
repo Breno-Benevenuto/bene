@@ -45,6 +45,12 @@ enum Cmd {
     Pause,
     Resume,
     Skip,
+    /// Adiciona música à fila (resolve via yt-dlp).
+    Add {
+        query: Vec<String>,
+    },
+    /// Lista a fila da party.
+    Queue,
     Providers,
     Search {
         query: Vec<String>,
@@ -154,12 +160,21 @@ async fn main() -> Result<()> {
             let code = active_party(&cfg)?;
             let q = query.join(" ").trim().to_string();
             if q.is_empty() {
-                let view = client.get(&code).await?;
+                let mut view = client.get(&code).await?;
+                if view.playback.current.is_none() {
+                    if !view.you_are_host {
+                        bail!("nada tocando; aguarde o host ou use `bene play` quando houver faixa");
+                    }
+                    if view.playback.queue.is_empty() {
+                        bail!("fila vazia — use `bene add <busca>` ou `bene play <busca>`");
+                    }
+                    view = client.control(&code, "play").await?;
+                }
                 let track = view
                     .playback
                     .current
                     .clone()
-                    .context("nada tocando na party — host use: bene play <busca>")?;
+                    .context("nada tocando na party")?;
                 if view.playback.paused {
                     println!("Party pausada; use bene resume.");
                     return Ok(());
@@ -196,6 +211,23 @@ async fn main() -> Result<()> {
         }
         Cmd::Resume => control_and_sync(client.clone(), &cfg, "resume").await?,
         Cmd::Skip => control_and_sync(client.clone(), &cfg, "skip").await?,
+        Cmd::Add { query } => {
+            let code = active_party(&cfg)?;
+            let q = query.join(" ").trim().to_string();
+            if q.is_empty() {
+                bail!("uso: bene add <texto ou url>");
+            }
+            println!("Resolvendo «{q}» (yt-dlp)…");
+            let track = resolve_query(&q).map_err(|e| anyhow::anyhow!(e))?;
+            let view = client.enqueue_track(&code, &track).await?;
+            print_now_playing(&track);
+            let pos = view.playback.queue.len();
+            println!("Adicionado à fila (posição {pos}).");
+        }
+        Cmd::Queue => {
+            let code = active_party(&cfg)?;
+            print_queue(&client.get(&code).await?);
+        }
         Cmd::Providers => {
             for p in client.providers().await? {
                 println!("- {}: playback={}", p.name, p.playback_enabled);
@@ -207,8 +239,12 @@ async fn main() -> Result<()> {
             if q.is_empty() {
                 bail!("uso: bene search <texto ou url>");
             }
+            println!("Buscando «{q}» (yt-dlp)…");
             let track = resolve_query(&q).map_err(|e| anyhow::anyhow!(e))?;
             print_now_playing(&track);
+            if !track.webpage_url.is_empty() {
+                println!("  {}", track.webpage_url);
+            }
         }
     }
     Ok(())
@@ -328,6 +364,14 @@ impl ApiClient {
         let code = code::normalize(code);
         self.post_json(
             &format!("/v1/parties/{code}/play"),
+            serde_json::json!({ "track": track }),
+        )
+        .await
+    }
+    async fn enqueue_track(&self, code: &str, track: &Track) -> Result<View> {
+        let code = code::normalize(code);
+        self.post_json(
+            &format!("/v1/parties/{code}/queue"),
             serde_json::json!({ "track": track }),
         )
         .await
@@ -452,5 +496,32 @@ fn print_members(view: &View) {
             ""
         };
         println!("- {} [{}]{}", m.nickname, m.role, tag);
+    }
+}
+
+fn print_queue(view: &View) {
+    if let Some(t) = view.playback.current.as_ref() {
+        print!("▶ agora: ");
+        if t.artist.is_empty() {
+            println!("{}", t.title);
+        } else {
+            println!("{} — {}", t.title, t.artist);
+        }
+    } else {
+        println!("(nada tocando)");
+    }
+    if view.playback.queue.is_empty() {
+        println!("Fila: (vazia)");
+        return;
+    }
+    println!("Fila:");
+    for (i, item) in view.playback.queue.iter().enumerate() {
+        let t = &item.track;
+        let who = &item.added_by;
+        if t.artist.is_empty() {
+            println!("  {}. {} [{}]", i + 1, t.title, who);
+        } else {
+            println!("  {}. {} — {} [{}]", i + 1, t.title, t.artist, who);
+        }
     }
 }
