@@ -5,12 +5,11 @@ members = [
     "crates/bene-party",
     "crates/bene-store",
     "crates/bene-provider",
-    "crates/bene-realtime",
+    "crates/bene-playback",
     "crates/bene-api",
     "crates/bene-cli",
     "crates/bene-server",
     "crates/lambda-http",
-    "crates/lambda-ws",
 ]
 
 [workspace.package]
@@ -21,9 +20,8 @@ edition = "2021"
 anyhow = "1"
 async-trait = "0.1"
 aws-config = "1.5"
-aws-sdk-apigatewaymanagement = "1.51"
 aws-sdk-dynamodb = "1.54"
-axum = { version = "0.7", features = ["ws"] }
+axum = { version = "0.7" }
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
 dirs = "5"
@@ -46,5 +44,5 @@ bene-core = { path = "crates/bene-core" }
 bene-party = { path = "crates/bene-party" }
 bene-store = { path = "crates/bene-store" }
 bene-provider = { path = "crates/bene-provider" }
-bene-realtime = { path = "crates/bene-realtime" }
+bene-playback = { path = "crates/bene-playback" }
 bene-api = { path = "crates/bene-api" }

@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 pub const ROLE_HOST: &str = "host";
 pub const ROLE_MEMBER: &str = "member";
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Party {
     pub code: String,

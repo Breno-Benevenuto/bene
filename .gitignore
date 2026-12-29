@@ -5,6 +5,9 @@
 # Distribution
 /dist/
 
+# Local tool installs (e.g. Zig portable)
+.tools/
+
 # Secrets and local config
 .env
 .env.*
@@ -18,6 +21,9 @@ secrets.json
 *.tfstate
 *.tfstate.*
 *.tfstate.backup
+infra/terraform/.terraform/
+infra/terraform/*.tfvars
+!infra/terraform/terraform.tfvars.example
 .aws-sam/
 cdk.out/
 .serverless/

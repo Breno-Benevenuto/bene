@@ -8,7 +8,7 @@ A infraestrutura prevista é Amazon API Gateway (HTTP e WebSocket), AWS Lambda e
 
 ## Estado
 
-Fases **1–2** em Rust: CLI (`bene-cli`), servidor local (`bene-server`), API HTTP/WebSocket (`bene-api`), parties com permissões de host, store em memória e DynamoDB, Lambdas `lambda-http` / `lambda-ws`, providers desabilitados.
+Fases **1–2** em Rust: CLI (`bene-cli`), servidor local (`bene-server`), API HTTP (`bene-api`), parties com permissões de host, store em memória e DynamoDB, Lambda `lambda-http`, providers desabilitados. Sem WebSocket — sync por comandos HTTP.
 
 Especificação: [docs/especificacao.md](docs/especificacao.md) · Arquitetura: [docs/arquitetura.md](docs/arquitetura.md) · Custos AWS: [docs/custos.md](docs/custos.md)
 

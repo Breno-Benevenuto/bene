@@ -1,6 +1,10 @@
-use serde::Serialize;
+mod resolve;
 
-#[derive(Clone, Debug, Serialize)]
+pub use resolve::{resolve_query, ResolveError};
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Status {
     pub name: String,
     #[serde(rename = "playbackEnabled")]
@@ -11,18 +15,18 @@ pub struct Status {
 }
 
 pub fn list() -> Vec<Status> {
-    vec![
-        Status {
-            name: "spotify".into(),
-            playback_enabled: false,
-            search_configured: false,
-            limitation: "A Web API do Spotify não entrega áudio para um player externo. Reprodução desabilitada.".into(),
-        },
-        Status {
-            name: "youtube".into(),
-            playback_enabled: false,
-            search_configured: false,
-            limitation: "As políticas da API do YouTube proíbem baixar ou separar áudio. Reprodução desabilitada.".into(),
-        },
-    ]
+    vec![Status {
+        name: "youtube-ytdlp".into(),
+        playback_enabled: true,
+        search_configured: command_exists("yt-dlp"),
+        limitation: "Busca e stream via yt-dlp (mesmo modelo dos bots Discord). Requer yt-dlp no PATH.".into(),
+    }]
+}
+
+fn command_exists(cmd: &str) -> bool {
+    std::process::Command::new(cmd)
+        .arg("--version")
+        .output()
+        .map(|o| o.status.success())
+        .unwrap_or(false)
 }

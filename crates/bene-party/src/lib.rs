@@ -1,10 +1,11 @@
 use bene_core::code::{self, CODE_LENGTH};
 use bene_core::limit::Set;
 use bene_core::model::{Connection, Member, Party, ROLE_HOST, ROLE_MEMBER};
+use bene_core::playback::{PlaybackState, Track};
 use bene_core::session::{valid_nickname, valid_session};
 use bene_store::{LeaveOutcome, Store, StoreError};
-use chrono::{DateTime, Datelike, Duration, Utc};
-use serde::Serialize;
+use chrono::{DateTime, Datelike, Duration, Timelike, Utc};
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use thiserror::Error;
 use tracing::info;
@@ -25,7 +26,7 @@ pub enum PartyError {
     NickTaken,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct MemberView {
     pub nickname: String,
     pub role: String,
@@ -33,12 +34,14 @@ pub struct MemberView {
     pub self_member: Option<bool>,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct View {
     pub code: String,
     #[serde(rename = "youAreHost")]
     pub you_are_host: bool,
     pub members: Vec<MemberView>,
+    #[serde(default)]
+    pub playback: PlaybackState,
 }
 
 pub struct Service {
@@ -174,6 +177,11 @@ impl Service {
     pub async fn public_view(&self, code: &str) -> Result<View, PartyError> {
         let code = code::normalize(code);
         let (party, members) = self.store.get(&code, Self::now()).await.map_err(map_store)?;
+        let playback = self
+            .store
+            .get_playback(&code)
+            .await
+            .unwrap_or_default();
         Ok(View {
             code: party.code,
             you_are_host: false,
@@ -185,7 +193,33 @@ impl Service {
                     self_member: None,
                 })
                 .collect(),
+            playback,
         })
+    }
+
+    pub async fn start_track(
+        &self,
+        code: &str,
+        session_id: &str,
+        track: Track,
+    ) -> Result<View, PartyError> {
+        let code = code::normalize(code);
+        if !code::valid_code(&code) {
+            return Err(PartyError::Invalid);
+        }
+        self.gate(session_id).await?;
+        let view = self.view(&code, session_id).await?;
+        if !view.you_are_host {
+            return Err(PartyError::Forbidden);
+        }
+        let mut pb = self.store.get_playback(&code).await.map_err(map_store)?;
+        pb.start(track, Self::now());
+        self.store
+            .save_playback(&code, pb)
+            .await
+            .map_err(map_store)?;
+        info!(code = %code, "playback.started");
+        self.view(&code, session_id).await
     }
 
     pub async fn control(
@@ -193,7 +227,7 @@ impl Service {
         code: &str,
         session_id: &str,
         action: &str,
-    ) -> Result<(), PartyError> {
+    ) -> Result<View, PartyError> {
         let code = code::normalize(code);
         if !code::valid_code(&code) || !valid_action(action) {
             return Err(PartyError::Invalid);
@@ -203,8 +237,28 @@ impl Service {
         if !view.you_are_host {
             return Err(PartyError::Forbidden);
         }
-        info!(code = %code, action, "playback.deferred");
-        Ok(())
+        let mut pb = self.store.get_playback(&code).await.map_err(map_store)?;
+        match action {
+            "pause" => pb.paused = true,
+            "resume" => pb.paused = false,
+            "skip" => {
+                let _ = pb.skip();
+            }
+            "stop" => {
+                pb.current = None;
+                pb.started_at = None;
+                pb.paused = false;
+                pb.queue.clear();
+            }
+            "play" => {}
+            _ => return Err(PartyError::Invalid),
+        }
+        self.store
+            .save_playback(&code, pb)
+            .await
+            .map_err(map_store)?;
+        info!(code = %code, action, "playback.control");
+        self.view(&code, session_id).await
     }
 
     pub async fn connect(
@@ -260,10 +314,12 @@ impl Service {
         if !found {
             return Err(PartyError::Forbidden);
         }
+        let playback = self.store.get_playback(code).await.map_err(map_store)?;
         Ok(View {
             code: party.code,
             you_are_host: party.host_session_id == session_id,
             members,
+            playback,
         })
     }
 

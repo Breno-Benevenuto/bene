@@ -1,5 +1,7 @@
 # Deploy manual na AWS (Rust → Lambda + API Gateway)
 
+> **Atualização:** a stack é **só HTTP** (sem WebSocket). Prefira `infra/terraform` ou `scripts/deploy-aws.ps1`. Passos abaixo sobre `bene-ws` estão **obsoletos**.
+
 Este guia usa os zips gerados por `scripts/build-lambda.ps1`. Você sobe os artefatos no console; o repositório não faz deploy automático.
 
 ## 1. Recursos que você vai criar

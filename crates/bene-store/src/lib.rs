@@ -6,6 +6,7 @@ pub use memory::MemoryStore;
 
 use async_trait::async_trait;
 use bene_core::model::{Connection, Member, Party};
+use bene_core::playback::PlaybackState;
 use chrono::{DateTime, Utc};
 use thiserror::Error;
 
@@ -75,4 +76,8 @@ pub trait Store: Send + Sync {
     async fn delete_connection(&self, conn_id: &str) -> Result<(), StoreError>;
     async fn find_connection(&self, conn_id: &str) -> Result<Connection, StoreError>;
     async fn list_connections(&self, code: &str) -> Result<Vec<Connection>, StoreError>;
+
+    async fn get_playback(&self, code: &str) -> Result<PlaybackState, StoreError>;
+
+    async fn save_playback(&self, code: &str, playback: PlaybackState) -> Result<(), StoreError>;
 }

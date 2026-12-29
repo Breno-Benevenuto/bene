@@ -1,30 +1,25 @@
-# Infraestrutura AWS (fase 1 — não publicada)
+# Infraestrutura AWS (fase 1)
 
-Stack alvo: **API Gateway HTTP** (REST administrativo) + **API Gateway WebSocket** → **Lambda** → **DynamoDB**.
+Stack: **API Gateway HTTP** → **Lambda** `bene-http` → **DynamoDB**.
 
-Nenhum recurso foi implantado automaticamente nesta fase. O crate `bene-server` (`bened`) replica o comportamento localmente em Rust.
+Sem WebSocket — sync pelo CLI via comandos HTTP; “música atual” na fase 3 via `GET` agendado no fim da faixa.
+
+Deploy: `infra/terraform/` ou `scripts/deploy-aws.ps1`.
 
 ## Tabela DynamoDB `bene` (design)
-
-Chave simples para itens de party e GSI para consultas por código.
 
 | PK | SK | Tipo | Descrição |
 | --- | --- | --- | --- |
 | `PARTY#<code>` | `META` | Party | metadados, host, TTL |
 | `PARTY#<code>` | `MEMBER#<sessionId>` | Member | participante |
-| `PARTY#<code>` | `CONN#<connId>` | Connection | socket ativo |
+| `PARTY#<code>` | `CONN#<connId>` | Connection | legado WS (não usado) |
 | `SESSION#<id>` | `RATE#<minute>` | counter | rate limit |
 | `QUOTA#<yyyy-mm>` | `OPS` | counter | ops mensais |
 
-GSI1: `GSI1PK = CODE#<code>`, `GSI1SK = META` — lookup por código sem Scan.
+GSI1: `GSI1PK = CODE#<code>`, `GSI1SK = META`.
 
-TTL: atributo `expiresAt` em parties, connections e janelas de rate.
+TTL: atributo `expiresAt` em parties e janelas de rate.
 
-## Lambdas (previstas)
+## Lambda
 
-- `bene-http` — rotas `/v1/parties/*`, `/v1/providers`, validação e autorização
-- `bene-ws-connect` / `bene-ws-default` / `bene-ws-disconnect` — API Gateway WebSocket routes
-
-## Próximo passo
-
-Adicionar Terraform ou SAM em `infra/terraform/` após revisão de região e alertas de billing. Deploy manual explícito pelo operador.
+- `bene-http` — `/health`, `/v1/parties/*`, `/v1/providers`

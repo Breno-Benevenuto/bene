@@ -3,6 +3,7 @@ use async_trait::async_trait;
 use aws_sdk_dynamodb::types::AttributeValue;
 use aws_sdk_dynamodb::Client;
 use bene_core::model::{Connection, Member, Party, ROLE_HOST, ROLE_MEMBER};
+use bene_core::playback::PlaybackState;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -23,6 +24,8 @@ struct PartyDoc {
     members: HashMap<String, Member>,
     #[serde(default)]
     nicks: HashMap<String, String>,
+    #[serde(default)]
+    playback: PlaybackState,
     #[serde(default)]
     version: i64,
     #[serde(default)]
@@ -357,6 +360,24 @@ impl Store for DynamoStore {
             });
         }
         Ok(list)
+    }
+
+    async fn get_playback(&self, code: &str) -> Result<PlaybackState, StoreError> {
+        let doc = self.load_party(code).await?;
+        Ok(doc.playback)
+    }
+
+    async fn save_playback(&self, code: &str, playback: PlaybackState) -> Result<(), StoreError> {
+        for _ in 0..5 {
+            let mut doc = self.load_party(code).await?;
+            doc.playback = playback.clone();
+            let old = doc.version;
+            doc.version += 1;
+            if self.save_party(&doc, old).await? {
+                return Ok(());
+            }
+        }
+        Err(StoreError::Throttled)
     }
 }
 

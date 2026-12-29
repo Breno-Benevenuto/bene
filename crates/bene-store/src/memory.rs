@@ -1,6 +1,7 @@
 use crate::{LeaveOutcome, Store, StoreError};
 use async_trait::async_trait;
 use bene_core::model::{Connection, Member, Party, ROLE_HOST, ROLE_MEMBER};
+use bene_core::playback::PlaybackState;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
 use tokio::sync::Mutex;
@@ -9,6 +10,7 @@ struct PartyRec {
     party: Party,
     members: HashMap<String, Member>,
     nicks: HashMap<String, String>,
+    playback: PlaybackState,
 }
 
 pub struct MemoryStore {
@@ -70,6 +72,7 @@ impl Store for MemoryStore {
                 party,
                 members,
                 nicks,
+                playback: PlaybackState::default(),
             },
         );
         Ok(())
@@ -244,6 +247,19 @@ impl Store for MemoryStore {
             .filter(|c| c.party_code == code)
             .cloned()
             .collect())
+    }
+
+    async fn get_playback(&self, code: &str) -> Result<PlaybackState, StoreError> {
+        let g = self.inner.lock().await;
+        let rec = g.parties.get(code).ok_or(StoreError::NotFound)?;
+        Ok(rec.playback.clone())
+    }
+
+    async fn save_playback(&self, code: &str, playback: PlaybackState) -> Result<(), StoreError> {
+        let mut g = self.inner.lock().await;
+        let rec = g.parties.get_mut(code).ok_or(StoreError::NotFound)?;
+        rec.playback = playback;
+        Ok(())
     }
 }
 

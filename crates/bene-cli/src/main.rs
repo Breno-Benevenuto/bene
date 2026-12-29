@@ -1,11 +1,16 @@
 use anyhow::{bail, Context, Result};
 use bene_core::code;
 use bene_core::id::new_session_id;
+use bene_core::playback::{PlaybackState, Track};
 use bene_party::View;
 use bene_core::session::{valid_nickname, valid_session};
+use bene_provider::resolve_query;
+use chrono::Utc;
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
 
 #[derive(Parser)]
 #[command(name = "bene", about = "Parties musicais no terminal")]
@@ -32,7 +37,11 @@ enum Cmd {
     Leave,
     Members,
     Status,
-    Play,
+    /// Host: resolve e toca na party. Sem argumentos: sincroniza faixa atual.
+    Play {
+        #[arg(trailing_var_arg = true)]
+        query: Vec<String>,
+    },
     Pause,
     Resume,
     Skip,
@@ -69,13 +78,13 @@ async fn main() -> Result<()> {
         cfg.session_id = new_session_id();
         save_config(&cfg)?;
     }
-  if cfg.api_base_url.is_empty() {
+    if cfg.api_base_url.is_empty() {
         cfg.api_base_url = "http://127.0.0.1:8787".into();
     }
-    let client = ApiClient {
+    let client = Arc::new(ApiClient {
         base: cfg.api_base_url.trim_end_matches('/').to_string(),
         session: cfg.session_id.clone(),
-    };
+    });
     match cli.cmd {
         Cmd::Config { cmd } => match cmd {
             ConfigCmd::Nickname { name } => {
@@ -105,6 +114,9 @@ async fn main() -> Result<()> {
             save_config(&cfg)?;
             println!("Entrou na party {}", view.code);
             print_members(&view);
+            if let Some(t) = view.playback.current.as_ref() {
+                print_now_playing(t);
+            }
         }
         Cmd::Leave => {
             if cfg.party_code.is_empty() {
@@ -128,25 +140,146 @@ async fn main() -> Result<()> {
                 let view = client.get(&cfg.party_code).await?;
                 println!("Party: {}", view.code);
                 println!("Host: {}", view.you_are_host);
+                if let Some(t) = view.playback.current.as_ref() {
+                    print_now_playing(t);
+                    if view.playback.paused {
+                        println!("(pausado)");
+                    }
+                } else {
+                    println!("Nada tocando.");
+                }
             }
-            println!("Fontes: reprodução ainda indisponível (fases 3–4).");
         }
-        Cmd::Play => control(&client, &cfg, "play").await?,
-        Cmd::Pause => control(&client, &cfg, "pause").await?,
-        Cmd::Resume => control(&client, &cfg, "resume").await?,
-        Cmd::Skip => control(&client, &cfg, "skip").await?,
+        Cmd::Play { query } => {
+            let code = active_party(&cfg)?;
+            let q = query.join(" ").trim().to_string();
+            if q.is_empty() {
+                let view = client.get(&code).await?;
+                let track = view
+                    .playback
+                    .current
+                    .clone()
+                    .context("nada tocando na party — host use: bene play <busca>")?;
+                if view.playback.paused {
+                    println!("Party pausada; use bene resume.");
+                    return Ok(());
+                }
+                println!("Sincronizando…");
+                print_now_playing(&track);
+                let offset = playback_offset_secs(&view.playback);
+                let client2 = client.clone();
+                let code2 = code.clone();
+                play_with_end_timer(client2, code2, track, offset).await?;
+            } else {
+                let view = client.get(&code).await?;
+                if !view.you_are_host {
+                    bail!("só o host pode pedir música; use `bene play` sem texto para sincronizar");
+                }
+                println!("Resolvendo «{q}» (yt-dlp)…");
+                let track = resolve_query(&q).map_err(|e| anyhow::anyhow!(e))?;
+                let view = client.play_track(&code, &track).await?;
+                print_now_playing(&track);
+                let client2 = client.clone();
+                let code2 = code.clone();
+                play_with_end_timer(client2, code2, track, 0).await?;
+                if let Some(t) = view.playback.current.as_ref() {
+                    let _ = t;
+                }
+            }
+        }
+        Cmd::Pause => {
+            let view = control(&client, &cfg, "pause").await?;
+            if let Some(t) = view.playback.current.as_ref() {
+                print_now_playing(t);
+            }
+            println!("Pausado na party.");
+        }
+        Cmd::Resume => control_and_sync(client.clone(), &cfg, "resume").await?,
+        Cmd::Skip => control_and_sync(client.clone(), &cfg, "skip").await?,
         Cmd::Providers => {
             for p in client.providers().await? {
                 println!("- {}: playback={}", p.name, p.playback_enabled);
                 println!("  {}", p.limitation);
             }
         }
-        Cmd::Search { .. } => {
-            let _ = client.providers().await?;
-            println!("Busca ainda não configurada. Spotify/YouTube sem reprodução no terminal.");
+        Cmd::Search { query } => {
+            let q = query.join(" ").trim().to_string();
+            if q.is_empty() {
+                bail!("uso: bene search <texto ou url>");
+            }
+            let track = resolve_query(&q).map_err(|e| anyhow::anyhow!(e))?;
+            print_now_playing(&track);
         }
     }
     Ok(())
+}
+
+async fn control_and_sync(client: Arc<ApiClient>, cfg: &FileConfig, action: &str) -> Result<()> {
+    let view = control(&client, cfg, action).await?;
+    if let Some(track) = view.playback.current.clone() {
+        print_now_playing(&track);
+        if !view.playback.paused {
+            let code = active_party(cfg)?;
+            let offset = playback_offset_secs(&view.playback);
+            play_with_end_timer(client, code, track, offset).await?;
+        }
+    } else {
+        println!("Fila vazia / parado.");
+    }
+    Ok(())
+}
+
+async fn play_with_end_timer(
+    client: Arc<ApiClient>,
+    code: String,
+    track: Track,
+    offset_secs: u64,
+) -> Result<()> {
+    let duration = track.duration_secs.max(1) as u64;
+    let wait_after_start = duration.saturating_sub(offset_secs);
+
+    let track_play = track.clone();
+    let play_handle = tokio::task::spawn_blocking(move || {
+        bene_playback::play_track(&track_play, offset_secs)
+    });
+
+    let client_poll = client.clone();
+    let vid = track.video_id.clone();
+    let poll = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(wait_after_start)).await;
+        if let Ok(view) = client_poll.get(&code).await {
+            if let Some(cur) = view.playback.current.as_ref() {
+                if cur.video_id == vid && !view.playback.paused {
+                    println!("— faixa terminou; atualize com `bene play` ou peça skip ao host.");
+                }
+            }
+        }
+    });
+
+    let _ = play_handle.await??;
+    poll.abort();
+    Ok(())
+}
+
+fn playback_offset_secs(pb: &PlaybackState) -> u64 {
+    if pb.paused {
+        return 0;
+    }
+    let Some(started) = pb.started_at else {
+        return 0;
+    };
+    (Utc::now() - started).num_seconds().max(0) as u64
+}
+
+fn print_now_playing(t: &Track) {
+    if t.artist.is_empty() {
+        println!("▶ {}", t.title);
+    } else {
+        println!("▶ {} — {}", t.title, t.artist);
+    }
+    if t.duration_secs > 0 {
+        println!("  duração: {}s", t.duration_secs);
+    }
 }
 
 struct ApiClient {
@@ -183,7 +316,7 @@ impl ApiClient {
         let code = code::normalize(code);
         let url = format!("{}/v1/parties/{code}", self.base);
         let resp = self
-            .http()?
+            .http_long()?
             .get(url)
             .header("X-Bene-Session", &self.session)
             .send()
@@ -191,17 +324,26 @@ impl ApiClient {
             .error_for_status()?;
         Ok(resp.json().await?)
     }
-    async fn control(&self, code: &str, action: &str) -> Result<()> {
+    async fn play_track(&self, code: &str, track: &Track) -> Result<View> {
+        let code = code::normalize(code);
+        self.post_json(
+            &format!("/v1/parties/{code}/play"),
+            serde_json::json!({ "track": track }),
+        )
+        .await
+    }
+    async fn control(&self, code: &str, action: &str) -> Result<View> {
         let code = code::normalize(code);
         let url = format!("{}/v1/parties/{code}/control/{action}", self.base);
-        self.http()?
+        let resp = self
+            .http()?
             .post(url)
             .header("X-Bene-Session", &self.session)
             .json(&serde_json::json!({}))
             .send()
             .await?
             .error_for_status()?;
-        Ok(())
+        Ok(resp.json().await?)
     }
     async fn providers(&self) -> Result<Vec<bene_provider::Status>> {
         let url = format!("{}/v1/providers", self.base);
@@ -233,13 +375,28 @@ impl ApiClient {
     }
     fn http(&self) -> Result<reqwest::Client> {
         reqwest::Client::builder()
-            .timeout(std::time::Duration::from_secs(15))
+            .timeout(Duration::from_secs(30))
+            .build()
+            .context("http client")
+    }
+    fn http_long(&self) -> Result<reqwest::Client> {
+        reqwest::Client::builder()
+            .timeout(Duration::from_secs(120))
             .build()
             .context("http client")
     }
 }
 
-async fn control(client: &ApiClient, cfg: &FileConfig, action: &str) -> Result<()> {
+impl Clone for ApiClient {
+    fn clone(&self) -> Self {
+        Self {
+            base: self.base.clone(),
+            session: self.session.clone(),
+        }
+    }
+}
+
+async fn control(client: &ApiClient, cfg: &FileConfig, action: &str) -> Result<View> {
     let code = active_party(cfg)?;
     client.control(&code, action).await
 }

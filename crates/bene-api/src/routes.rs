@@ -1,32 +1,23 @@
 use crate::error::map_party;
-use axum::extract::{Path, Query, State, WebSocketUpgrade};
+use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
-use axum::response::IntoResponse;
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use bene_party::{PartyError, Service, View};
+use bene_core::playback::Track;
+use bene_party::{Service, View};
 use bene_provider;
-use bene_realtime::{Broadcaster, Event, LocalHub};
 use serde::Deserialize;
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub struct AppState {
     pub parties: Arc<Service>,
-    pub bus: Arc<dyn Broadcaster>,
-    pub hub: Arc<LocalHub>,
 }
 
 #[derive(Deserialize)]
 struct NickBody {
     nickname: String,
-}
-
-#[derive(Deserialize)]
-struct WsQuery {
-    code: String,
-    session: Option<String>,
-    conn: Option<String>,
 }
 
 pub fn router(state: AppState) -> Router {
@@ -37,9 +28,14 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/parties/:code/join", post(join))
         .route("/v1/parties/:code/leave", post(leave))
         .route("/v1/parties/:code", get(get_party))
+        .route("/v1/parties/:code/play", post(play_track))
         .route("/v1/parties/:code/control/:action", post(control))
-        .route("/v1/ws", get(ws))
         .with_state(state)
+}
+
+#[derive(Deserialize)]
+struct PlayBody {
+    track: Track,
 }
 
 async fn health() -> impl IntoResponse {
@@ -65,8 +61,11 @@ async fn create(
     Json(body): Json<NickBody>,
 ) -> Result<(StatusCode, Json<View>), Response> {
     let session = session(&headers);
-    let view = st.parties.create(&session, &body.nickname).await.map_err(map_party)?;
-    push(&st, &view.code, "party.updated", &view).await;
+    let view = st
+        .parties
+        .create(&session, &body.nickname)
+        .await
+        .map_err(map_party)?;
     Ok((StatusCode::CREATED, Json(view)))
 }
 
@@ -82,7 +81,6 @@ async fn join(
         .join(&code, &session, &body.nickname)
         .await
         .map_err(map_party)?;
-    push(&st, &view.code, "party.updated", &view).await;
     Ok(Json(view))
 }
 
@@ -93,20 +91,6 @@ async fn leave(
 ) -> Result<Json<serde_json::Value>, Response> {
     let session = session(&headers);
     let out = st.parties.leave(&code, &session).await.map_err(map_party)?;
-    if out.closed {
-        let _ = st
-            .bus
-            .broadcast(
-                &code,
-                Event {
-                    kind: "party.closed".into(),
-                    data: serde_json::json!({ "code": code }),
-                },
-            )
-            .await;
-    } else if let Ok(view) = st.parties.public_view(&code).await {
-        push(&st, &code, "party.updated", &view).await;
-    }
     Ok(Json(serde_json::json!({
         "closed": out.closed,
         "newHost": out.new_host,
@@ -123,86 +107,40 @@ async fn get_party(
     Ok(Json(view))
 }
 
+async fn play_track(
+    State(st): State<AppState>,
+    headers: HeaderMap,
+    Path(code): Path<String>,
+    Json(body): Json<PlayBody>,
+) -> Result<Json<View>, Response> {
+    let session = session(&headers);
+    let view = st
+        .parties
+        .start_track(&code, &session, body.track)
+        .await
+        .map_err(map_party)?;
+    Ok(Json(view))
+}
+
 async fn control(
     State(st): State<AppState>,
     headers: HeaderMap,
     Path((code, action)): Path<(String, String)>,
-) -> Result<(StatusCode, Json<serde_json::Value>), Response> {
+) -> Result<Json<View>, Response> {
     let session = session(&headers);
-    st.parties
+    let view = st
+        .parties
         .control(&code, &session, &action)
         .await
         .map_err(map_party)?;
-    Ok((StatusCode::ACCEPTED, Json(serde_json::json!({ "status": "queued" }))))
-}
-
-async fn ws(
-    ws: WebSocketUpgrade,
-    State(st): State<AppState>,
-    headers: HeaderMap,
-    Query(q): Query<WsQuery>,
-) -> Result<impl IntoResponse, Response> {
-    let session = q
-        .session
-        .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| session(&headers));
-    let code = bene_core::code::normalize(&q.code);
-    let conn_id = q
-        .conn
-        .filter(|c| !c.is_empty())
-        .unwrap_or_else(bene_core::id::new_session_id);
-    let view = st
-        .parties
-        .connect(&code, &session, &conn_id)
-        .await
-        .map_err(map_party)?;
-    let hub = st.hub.clone();
-    let parties = st.parties.clone();
-    let bus = st.bus.clone();
-    let party_code = code.clone();
-    Ok(ws.on_upgrade(move |socket| async move {
-        let snap = Event {
-            kind: "party.snapshot".into(),
-            data: serde_json::to_value(&view).unwrap_or_default(),
-        };
-        let body = serde_json::to_string(&snap).unwrap();
-        hub.attach(
-            party_code.clone(),
-            conn_id.clone(),
-            socket,
-            Some(body),
-        )
-        .await;
-        let _ = parties.disconnect(&conn_id).await;
-        let _ = bus
-            .broadcast(
-                &party_code,
-                Event {
-                    kind: "member.disconnected".into(),
-                    data: serde_json::json!({ "connId": conn_id }),
-                },
-            )
-            .await;
-    }))
-}
-
-async fn push(st: &AppState, code: &str, kind: &str, view: &View) {
-    let _ = st
-        .bus
-        .broadcast(
-            code,
-            Event {
-                kind: kind.to_string(),
-                data: serde_json::to_value(view).unwrap_or_default(),
-            },
-        )
-        .await;
+    Ok(Json(view))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use bene_core::limit::Set;
+    use bene_party::PartyError;
     use bene_store::MemoryStore;
 
     #[tokio::test]
@@ -212,12 +150,7 @@ mod tests {
             store: store.clone(),
             limits: Set::default_limits(),
         });
-        let hub = Arc::new(LocalHub::new());
-        let st = AppState {
-            parties: parties.clone(),
-            bus: hub.clone(),
-            hub,
-        };
+        let st = AppState { parties: parties.clone() };
         let host = "aaaaaaaaaaaaaaaa";
         let guest = "bbbbbbbbbbbbbbbb";
         let view = st.parties.create(host, "Host").await.unwrap();

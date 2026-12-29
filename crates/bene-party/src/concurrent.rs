@@ -26,7 +26,7 @@ mod tests {
             let svc = Arc::clone(&svc);
             let code = code.clone();
             handles.push(tokio::spawn(async move {
-                let sid = format!("bbbbbbbbbbbb{:02}", i);
+                let sid = format!("bbbbbbbbbbbb{:04}", i);
                 svc.join(&code, &sid, &format!("U{i}")).await
             }));
         }

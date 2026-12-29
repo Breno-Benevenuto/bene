@@ -1,0 +1,14 @@
+[package]
+name = "bene-playback"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+bene-core = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+# WMPlayer via PowerShell COM — sem crate extra.
+
+[target.'cfg(not(windows))'.dependencies]
+opener = "0.7"

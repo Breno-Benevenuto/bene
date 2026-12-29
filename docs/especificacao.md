@@ -34,18 +34,16 @@ Avaliar integrações com:
 - Spotify.
 - Fontes abertas e catálogos com autorização de reprodução.
 
-**Restrições obrigatórias:**
+**Política de reprodução (decisão do produto — estilo bots Discord):**
 
-- Não extrair áudio do Spotify através de endpoints não autorizados.
-- Não realizar scraping ou extração de áudio do YouTube.
-- Não contornar DRM.
-- Não redistribuir conteúdo protegido sem autorização.
-- Não presumir que APIs de pesquisa permitem reprodução de áudio.
-- Não armazenar conteúdo protegido sem autorização.
+- **v1:** busca por texto ou URL via **yt-dlp** no CLI (`ytsearch:` / YouTube / HTTP direto), metadados na party (DynamoDB), áudio tocado **localmente** em cada máquina.
+- **Spotify/Apple links (futuro):** apenas metadados (API oficial) + *mirroring* para fonte reproduzível (mesmo padrão Lavalink/LavaSrc), sem stream direto do Spotify.
+- Não contornar DRM; não hospedar/redistribuir arquivos na AWS (só estado da fila).
 
-Spotify e YouTube poderão ser utilizados para pesquisa e identificação de músicas quando permitido pelas APIs oficiais.
+**Restrições operacionais:**
 
-Caso uma plataforma não permita reprodução pelo modelo proposto, informar claramente a limitação e manter o provider desabilitado para reprodução.
+- Requer **yt-dlp** (e opcionalmente ffmpeg) instalado no PC de quem toca.
+- Uso pessoal/festa; termos das plataformas são responsabilidade do usuário (mesmo risco de bots de música).
 
 A arquitetura deverá permitir adicionar fontes autorizadas sem modificar o núcleo do player.
 
@@ -64,8 +62,8 @@ O sistema deverá:
 - Criar uma party.
 - Gerar código único.
 - Definir o criador como host.
-- Conectar o usuário ao WebSocket.
-- Inicializar a fila.
+- Registrar sessão HTTP (`X-Bene-Session`).
+- Inicializar a fila (fase 3).
 - Exibir o código de convite.
 
 ### Entrar em party
@@ -82,9 +80,8 @@ Após a entrada:
 
 - Validar o código.
 - Registrar o participante.
-- Estabelecer conexão WebSocket.
-- Recuperar o estado atual da party.
-- Sincronizar com a reprodução existente.
+- Resposta HTTP com o estado atual da party.
+- Sincronização adicional **somente por comandos**; para a faixa em reprodução, `GET` agendado no **fim da duração** da música (sem polling, sem WebSocket).
 
 ### Sair
 
@@ -247,7 +244,7 @@ Criar testes para:
 - Controle de permissões.
 - Reprodução local.
 - Compatibilidade de áudio.
-- Comunicação WebSocket.
+- Comandos HTTP e atualização de “música atual” no fim da faixa.
 - Comportamento diante de falhas de rede.
 
 Testar Windows, Linux e macOS.
@@ -266,10 +263,10 @@ Seguir as seguintes fases:
 - Configurar Go.
 - Implementar CLI.
 - Definir infraestrutura AWS como código.
-- Criar API Gateway HTTP/WebSocket.
-- Criar funções Lambda.
+- Criar API Gateway HTTP.
+- Criar função Lambda HTTP.
 - Configurar tabelas e índices do DynamoDB.
-- Estabelecer comunicação HTTPS e WebSocket.
+- Estabelecer comunicação HTTPS.
 
 **Fase 2 — Parties**
 
@@ -336,6 +333,6 @@ Implemente uma fase por vez, apresentando os resultados e testes antes de avanç
 
 Um aplicativo chamado BENE, distribuído como CLI multiplataforma, que permita criar parties musicais, compartilhar códigos de convite, adicionar músicas a uma fila coletiva e reproduzir conteúdo autorizado diretamente no terminal, com sincronização entre os participantes.
 
-A infraestrutura deverá utilizar Amazon API Gateway (HTTP e WebSocket) → AWS Lambda → Amazon DynamoDB. Os usuários não precisarão configurar ou manter servidores.
+A infraestrutura utiliza Amazon API Gateway **HTTP** → AWS Lambda → Amazon DynamoDB (sem WebSocket). Os usuários não precisarão configurar ou manter servidores.
 
 **Meta de custo: R$ 0,00 sempre que possível, respeitando as franquias gratuitas aplicáveis. Essa meta deverá ser validada com os preços e limites oficiais da AWS; não deve ser apresentada como garantia sem cálculo de consumo.**
