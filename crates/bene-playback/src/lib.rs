@@ -1,3 +1,5 @@
+pub mod stream;
+
 use anyhow::{Context, Result};
 use bene_core::playback::Track;
 use std::fs;

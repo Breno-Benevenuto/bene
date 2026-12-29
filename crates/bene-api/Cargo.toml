@@ -17,6 +17,10 @@ bene-core = { workspace = true }
 bene-party = { workspace = true }
 bene-provider = { workspace = true }
 bene-store = { workspace = true }
+bene-playback = { workspace = true }
+
+tokio-stream = { version = "0.1", features = ["sync"] }
+futures.workspace = true
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["rt", "macros"] }
