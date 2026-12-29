@@ -1,7 +1,8 @@
 use anyhow::Context;
-use std::process::Stdio;
+use std::io::Write;
+use std::process::{Command, Stdio};
 use tokio::io::AsyncReadExt;
-use tokio::process::Command;
+use tokio::process::Command as TokioCommand;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 
@@ -36,7 +37,7 @@ impl Drop for AudioPump {
 }
 
 async fn pump_ytdlp(url: &str, tx: broadcast::Sender<Vec<u8>>) -> anyhow::Result<()> {
-    let mut child = Command::new("yt-dlp")
+    let mut child = TokioCommand::new("yt-dlp")
         .args([
             "-f",
             "bestaudio",
@@ -50,10 +51,7 @@ async fn pump_ytdlp(url: &str, tx: broadcast::Sender<Vec<u8>>) -> anyhow::Result
         .stderr(Stdio::null())
         .spawn()
         .context("yt-dlp spawn (instale no PATH)")?;
-    let mut stdout = child
-        .stdout
-        .take()
-        .context("yt-dlp stdout")?;
+    let mut stdout = child.stdout.take().context("yt-dlp stdout")?;
     let mut buf = [0u8; 16_384];
     loop {
         let n = stdout.read(&mut buf).await.context("read yt-dlp")?;
@@ -65,5 +63,24 @@ async fn pump_ytdlp(url: &str, tx: broadcast::Sender<Vec<u8>>) -> anyhow::Result
         }
     }
     let _ = child.kill().await;
+    Ok(())
+}
+
+/// Toca bytes do broadcast no alto-falante da máquina (ffplay).
+pub fn play_pipe(mut rx: broadcast::Receiver<Vec<u8>>) -> anyhow::Result<()> {
+    let mut child = Command::new("ffplay")
+        .args(["-nodisp", "-autoexit", "-loglevel", "quiet", "-"])
+        .stdin(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("ffplay (instale ffmpeg)")?;
+    let stdin = child.stdin.as_mut().context("ffplay stdin")?;
+    while let Ok(chunk) = rx.blocking_recv() {
+        stdin.write_all(&chunk).context("write ffplay")?;
+    }
+    let status = child.wait().context("ffplay wait")?;
+    if !status.success() && status.code() != Some(1) {
+        anyhow::bail!("ffplay saiu com código {:?}", status.code());
+    }
     Ok(())
 }

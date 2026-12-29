@@ -325,6 +325,11 @@ impl Service {
         Ok(())
     }
 
+    pub async fn host_session_for(&self, code: &str) -> Result<String, PartyError> {
+        let (party, _) = self.store.get(code, Self::now()).await.map_err(map_store)?;
+        Ok(party.host_session_id)
+    }
+
     async fn view(&self, code: &str, session_id: &str) -> Result<View, PartyError> {
         let (party, members) = self.store.get(code, Self::now()).await.map_err(map_store)?;
         let mut found = false;

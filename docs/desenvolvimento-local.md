@@ -1,54 +1,52 @@
 # Desenvolvimento local (v2)
 
-Fluxo padrão: o **servidor** (`bene-server`) extrai áudio com `yt-dlp` e expõe `GET /v1/parties/:code/stream`. O CLI (`bene`) reproduz com **ffplay** nessa URL — um stream por party, alinhado com pause/skip da API.
+O **`bene-server`** concentra **yt-dlp**, **playback** (ffplay nos alto-falantes da máquina onde o servidor roda) e o estado da party. O **`bene`** CLI envia só HTTP — controle remoto.
 
-## Pré-requisitos
+## Pré-requisitos (na máquina do servidor)
 
 - Rust (workspace na raiz)
-- `yt-dlp` e `ffmpeg` (inclui `ffplay`) no `PATH`
+- `yt-dlp` e `ffmpeg` (`ffplay`) no `PATH` **onde roda `bene-server`**
+
+O PC que só usa o CLI para comandar **não** precisa de yt-dlp, salvo se usar `--local-playback` ou `--listen`.
 
 ## Terminais
 
-**A — API**
+**A — servidor (áudio sai aqui)**
 
 ```bash
 cargo run -p bene-server
 ```
 
-Padrão: `http://127.0.0.1:8787`, store em memória (sem Dynamo).
+Padrão: `http://127.0.0.1:8787`, store em memória.
 
-**B — CLI**
+**B — controle (qualquer máquina)**
 
 ```bash
 cargo run -p bene-cli -- create MeuNick
 cargo run -p bene-cli -- play "nome da música"
+cargo run -p bene-cli -- pause
+cargo run -p bene-cli -- resume
+cargo run -p bene-cli -- skip
 ```
 
-Convidado (outra máquina ou outro `session` em `~/.config/bene/config.json`):
+Convidado:
 
 ```bash
 cargo run -p bene-cli -- join CODIGO Convidado
-cargo run -p bene-cli -- play
+cargo run -p bene-cli -- status
 ```
 
-`bene play` sem argumentos só sincroniza o stream da faixa atual.
+## Ouvir em outro PC (opcional)
 
-## Modo legado (player local)
+| Flag | Efeito |
+|------|--------|
+| (padrão) | Só API; som no host do servidor |
+| `--listen` | Este PC também escuta o stream HTTP (`ffplay`) |
+| `--local-playback` | yt-dlp + player neste PC (legado) |
 
-Cada máquina toca com `yt-dlp` + player local:
+## API
 
-```bash
-cargo run -p bene-cli -- --local-playback play ...
-# ou
-export BENE_LOCAL_PLAYBACK=1
-```
-
-## Comandos úteis
-
-| Comando | Quem |
-|---------|------|
-| `bene pause` / `bene resume` | host |
-| `bene skip` | host |
-| `bene add <busca>` | host e convidados (fila) |
-
-Pausa no servidor encerra o pump de stream; ao retomar, o cliente reconecta em `bene resume` ou `bene play`.
+- `POST /v1/parties/:code/play` com `{ "query": "texto ou url" }` — servidor resolve e toca
+- `POST /v1/parties/:code/queue` com `{ "query": "..." }`
+- `POST /v1/resolve` com `{ "query": "..." }` — só metadados (busca)
+- `GET /v1/parties/:code/stream?session=…` — stream bruto (para `--listen` ou app web futuro)

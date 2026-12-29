@@ -1,9 +1,9 @@
 mod error;
+mod playback_hub;
 mod routes;
-mod stream_hub;
 
+pub use playback_hub::PlaybackHub;
 pub use routes::{router, AppState};
-pub use stream_hub::StreamHub;
 
 use bene_core::limit::Set;
 use bene_party::Service;
@@ -16,8 +16,6 @@ pub fn state_from_env() -> AppState {
         store: store.clone(),
         limits: Set::default_limits(),
     });
-    AppState {
-        parties,
-        streams: Arc::new(StreamHub::new()),
-    }
+    let playback = PlaybackHub::new(parties.clone());
+    AppState { parties, playback }
 }

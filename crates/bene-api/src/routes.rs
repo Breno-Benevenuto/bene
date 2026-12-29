@@ -1,5 +1,5 @@
-use crate::error::map_party;
-use crate::StreamHub;
+use crate::error::{map_party, map_resolve};
+use crate::PlaybackHub;
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
@@ -18,7 +18,7 @@ use tokio_stream::wrappers::BroadcastStream;
 #[derive(Clone)]
 pub struct AppState {
     pub parties: Arc<Service>,
-    pub streams: Arc<StreamHub>,
+    pub playback: Arc<PlaybackHub>,
 }
 
 #[derive(Deserialize)]
@@ -38,6 +38,7 @@ pub fn router(state: AppState) -> Router {
         .route("/v1/parties/:code/queue", post(enqueue))
         .route("/v1/parties/:code/control/:action", post(control))
         .route("/v1/parties/:code/stream", get(party_stream))
+        .route("/v1/resolve", post(resolve_track))
         .with_state(state)
 }
 
@@ -48,7 +49,46 @@ struct StreamQuery {
 
 #[derive(Deserialize)]
 struct TrackBody {
-    track: Track,
+    track: Option<Track>,
+    query: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ResolveBody {
+    query: String,
+}
+
+async fn resolve_query(q: String) -> Result<Track, Response> {
+    let q = q.trim().to_string();
+    if q.is_empty() {
+        return Err(map_party(bene_party::PartyError::Invalid));
+    }
+    tokio::task::spawn_blocking(move || bene_provider::resolve_query(&q).map_err(map_resolve))
+        .await
+        .map_err(|_| map_party(bene_party::PartyError::Invalid))?
+}
+
+async fn body_to_track(body: TrackBody) -> Result<Track, Response> {
+    if let Some(q) = body.query.filter(|s| !s.trim().is_empty()) {
+        return resolve_query(q).await;
+    }
+    body.track
+        .filter(|t| !t.video_id.is_empty())
+        .ok_or_else(|| map_party(bene_party::PartyError::Invalid))
+}
+
+async fn resolve_track(
+    headers: HeaderMap,
+    State(st): State<AppState>,
+    Json(body): Json<ResolveBody>,
+) -> Result<Json<Track>, Response> {
+    let session = session(&headers);
+    if session.is_empty() {
+        return Err(map_party(bene_party::PartyError::Forbidden));
+    }
+    let _ = st.parties.gate(&session).await.map_err(map_party)?;
+    let track = resolve_query(body.query).await?;
+    Ok(Json(track))
 }
 
 async fn health() -> impl IntoResponse {
@@ -127,12 +167,13 @@ async fn play_track(
     Json(body): Json<TrackBody>,
 ) -> Result<Json<View>, Response> {
     let session = session(&headers);
+    let track = body_to_track(body).await?;
     let view = st
         .parties
-        .start_track(&code, &session, body.track)
+        .start_track(&code, &session, track)
         .await
         .map_err(map_party)?;
-    st.streams.sync(&code, &view.playback).await;
+    st.playback.sync(&code, &view.playback).await;
     Ok(Json(view))
 }
 
@@ -143,9 +184,10 @@ async fn enqueue(
     Json(body): Json<TrackBody>,
 ) -> Result<Json<View>, Response> {
     let session = session(&headers);
+    let track = body_to_track(body).await?;
     let view = st
         .parties
-        .enqueue_track(&code, &session, body.track)
+        .enqueue_track(&code, &session, track)
         .await
         .map_err(map_party)?;
     Ok(Json(view))
@@ -162,7 +204,7 @@ async fn control(
         .control(&code, &session, &action)
         .await
         .map_err(map_party)?;
-    st.streams.sync(&code, &view.playback).await;
+    st.playback.sync(&code, &view.playback).await;
     Ok(Json(view))
 }
 
@@ -179,8 +221,8 @@ async fn party_stream(
     .get(&code, q.session.trim())
     .await
     .map_err(map_party)?;
-  st.streams.sync(&code, &view.playback).await;
-  let Some(rx) = st.streams.subscribe(&code).await else {
+  st.playback.sync(&code, &view.playback).await;
+  let Some(rx) = st.playback.subscribe(&code).await else {
     return Err((
       StatusCode::SERVICE_UNAVAILABLE,
       Json(serde_json::json!({"error": "nada tocando ou party pausada"})),
@@ -219,7 +261,7 @@ mod tests {
         });
         let st = AppState {
             parties: parties.clone(),
-            streams: Arc::new(StreamHub::new()),
+            playback: PlaybackHub::new(parties.clone()),
         };
         let host = "aaaaaaaaaaaaaaaa";
         let guest = "bbbbbbbbbbbbbbbb";
