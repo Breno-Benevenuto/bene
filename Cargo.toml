@@ -23,7 +23,7 @@ aws-config = "1.5"
 aws-sdk-dynamodb = "1.54"
 axum = { version = "0.7" }
 chrono = { version = "0.4", features = ["serde"] }
-clap = { version = "4", features = ["derive"] }
+clap = { version = "4", features = ["derive", "env"] }
 dirs = "5"
 lambda_http = "0.13"
 lambda_runtime = "0.13"
@@ -38,6 +38,7 @@ tower-http = { version = "0.5", features = ["trace"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
 uuid = { version = "1", features = ["v4", "serde"] }
+urlencoding = "2.1"
 futures = "0.3"
 
 bene-core = { path = "crates/bene-core" }

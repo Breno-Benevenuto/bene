@@ -17,6 +17,9 @@ use std::time::Duration;
 struct Cli {
     #[arg(long, global = true)]
     api: Option<String>,
+    /// Player local (yt-dlp no PC). Padrão: stream do bene-server.
+    #[arg(long, global = true, env = "BENE_LOCAL_PLAYBACK")]
+    local_playback: bool,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -183,7 +186,7 @@ async fn main() -> Result<()> {
                 }
                 println!("Sincronizando…");
                 print_now_playing(&track);
-                run_local_playback_loop(client.clone(), code).await?;
+                run_playback_loop(client.clone(), &cfg, code, cli.local_playback).await?;
             } else {
                 let view = client.get(&code).await?;
                 if !view.you_are_host {
@@ -195,7 +198,7 @@ async fn main() -> Result<()> {
                 let track = resolve_query(&q).map_err(|e| anyhow::anyhow!(e))?;
                 let _view = client.play_track(&code, &track).await?;
                 print_now_playing(&track);
-                run_local_playback_loop(client.clone(), code).await?;
+                run_playback_loop(client.clone(), &cfg, code, cli.local_playback).await?;
             }
         }
         Cmd::Pause => {
@@ -205,8 +208,10 @@ async fn main() -> Result<()> {
             }
             println!("Pausado na party.");
         }
-        Cmd::Resume => control_and_sync(client.clone(), &cfg, "resume").await?,
-        Cmd::Skip => control_and_sync(client.clone(), &cfg, "skip").await?,
+        Cmd::Resume => {
+            control_and_sync(client.clone(), &cfg, "resume", cli.local_playback).await?
+        }
+        Cmd::Skip => control_and_sync(client.clone(), &cfg, "skip", cli.local_playback).await?,
         Cmd::Add { query } => {
             let code = active_party(&cfg)?;
             let q = query.join(" ").trim().to_string();
@@ -246,16 +251,126 @@ async fn main() -> Result<()> {
     Ok(())
 }
 
-async fn control_and_sync(client: Arc<ApiClient>, cfg: &FileConfig, action: &str) -> Result<()> {
+async fn control_and_sync(
+    client: Arc<ApiClient>,
+    cfg: &FileConfig,
+    action: &str,
+    local_playback: bool,
+) -> Result<()> {
     let view = control(&client, cfg, action).await?;
     if let Some(track) = view.playback.current.as_ref() {
         print_now_playing(track);
     }
     if view.playback.current.is_some() && !view.playback.paused {
         let code = active_party(cfg)?;
-        run_local_playback_loop(client, code).await?;
+        run_playback_loop(client, cfg, code, local_playback).await?;
     } else {
         println!("Fila vazia / parado.");
+    }
+    Ok(())
+}
+
+async fn run_playback_loop(
+    client: Arc<ApiClient>,
+    cfg: &FileConfig,
+    code: String,
+    local_playback: bool,
+) -> Result<()> {
+    if local_playback {
+        run_local_playback_loop(client, code).await
+    } else {
+        run_server_stream_loop(client, cfg, code).await
+    }
+}
+
+/// Escuta o stream HTTP do `bene-server` (v2 local); reage a pause/skip pelo GET.
+async fn run_server_stream_loop(
+    client: Arc<ApiClient>,
+    cfg: &FileConfig,
+    code: String,
+) -> Result<()> {
+    let _ = cfg;
+    loop {
+        let view = client.get(&code).await?;
+        let Some(track) = view.playback.current.clone() else {
+            break;
+        };
+        if view.playback.paused {
+            println!("Pausado — aguardando resume do host…");
+            loop {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                let v = client.get(&code).await?;
+                if !v.playback.paused {
+                    break;
+                }
+                if v.playback.current.is_none() {
+                    return Ok(());
+                }
+            }
+            continue;
+        }
+        println!("Stream do servidor…");
+        print_now_playing(&track);
+        let url = client.stream_url(&code);
+        let vid = track.video_id.clone();
+        let is_host = view.you_are_host;
+        let mut play = tokio::task::spawn_blocking({
+            let url = url.clone();
+            move || play_stream_url(&url)
+        });
+        let client_poll = client.clone();
+        let code_poll = code.clone();
+        let mut stream_ended = false;
+        loop {
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                    let Ok(v) = client_poll.get(&code_poll).await else {
+                        break;
+                    };
+                    if v.playback.paused {
+                        break;
+                    }
+                    let cur_id = v.playback.current.as_ref().map(|t| t.video_id.as_str());
+                    if cur_id != Some(vid.as_str()) {
+                        break;
+                    }
+                }
+                res = &mut play => {
+                    let _ = res;
+                    stream_ended = true;
+                    break;
+                }
+            }
+        }
+        if !stream_ended {
+            play.abort();
+        }
+        let view = client.get(&code).await?;
+        let Some(cur) = view.playback.current.as_ref() else {
+            break;
+        };
+        if cur.video_id != vid {
+            continue;
+        }
+        if is_host && !view.playback.paused {
+            let view = client.control(&code, "skip").await?;
+            if view.playback.current.is_some() && !view.playback.paused {
+                continue;
+            }
+        }
+        break;
+    }
+    Ok(())
+}
+
+fn play_stream_url(url: &str) -> Result<()> {
+    use std::process::Command;
+    let status = Command::new("ffplay")
+        .args(["-nodisp", "-autoexit", "-loglevel", "quiet", url])
+        .status()
+        .context("ffplay (instale ffmpeg)")?;
+    if !status.success() {
+        bail!("ffplay saiu com código {:?}", status.code());
     }
     Ok(())
 }
@@ -343,13 +458,7 @@ async fn play_with_end_timer(
 }
 
 fn playback_offset_secs(pb: &PlaybackState) -> u64 {
-    if pb.paused {
-        return 0;
-    }
-    let Some(started) = pb.started_at else {
-        return 0;
-    };
-    (Utc::now() - started).num_seconds().max(0) as u64
+    pb.elapsed_secs(Utc::now()) as u64
 }
 
 fn print_now_playing(t: &Track) {
@@ -374,6 +483,16 @@ struct ProviderResp {
 }
 
 impl ApiClient {
+    fn stream_url(&self, code: &str) -> String {
+        let code = code::normalize(code);
+        format!(
+            "{}/v1/parties/{}/stream?session={}",
+            self.base,
+            code,
+            urlencoding::encode(&self.session)
+        )
+    }
+
     async fn create(&self, nickname: &str) -> Result<View> {
         self.post_json("/v1/parties", serde_json::json!({ "nickname": nickname }))
             .await

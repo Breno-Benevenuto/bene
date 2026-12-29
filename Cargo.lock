@@ -643,11 +643,14 @@ dependencies = [
  "axum",
  "bene-core",
  "bene-party",
+ "bene-playback",
  "bene-provider",
  "bene-store",
+ "futures",
  "serde",
  "serde_json",
  "tokio",
+ "tokio-stream",
  "tower-http 0.5.2",
  "tracing",
 ]
@@ -668,6 +671,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "urlencoding",
 ]
 
 [[package]]
@@ -700,6 +704,8 @@ dependencies = [
  "anyhow",
  "bene-core",
  "opener",
+ "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -2608,6 +2614,7 @@ dependencies = [
  "futures-core",
  "pin-project-lite",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]

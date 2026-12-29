@@ -267,8 +267,8 @@ impl Service {
         }
         let mut pb = self.store.get_playback(&code).await.map_err(map_store)?;
         match action {
-            "pause" => pb.paused = true,
-            "resume" => pb.paused = false,
+            "pause" => pb.pause_at(Self::now()),
+            "resume" => pb.resume_from_position(Self::now()),
             "skip" => {
                 let _ = pb.skip();
             }
@@ -276,6 +276,7 @@ impl Service {
                 pb.current = None;
                 pb.started_at = None;
                 pb.paused = false;
+                pb.paused_position_secs = None;
                 pb.queue.clear();
             }
             "play" => {

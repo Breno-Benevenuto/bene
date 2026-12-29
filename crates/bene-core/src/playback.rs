@@ -30,15 +30,41 @@ pub struct PlaybackState {
     pub started_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub paused: bool,
+    /// Posição congelada no servidor quando `paused` (segundos desde o início da faixa).
+    #[serde(default)]
+    pub paused_position_secs: Option<u32>,
     #[serde(default)]
     pub queue: Vec<QueueItem>,
 }
 
 impl PlaybackState {
+    pub fn elapsed_secs(&self, now: DateTime<Utc>) -> u32 {
+        if self.paused {
+            return self.paused_position_secs.unwrap_or(0);
+        }
+        let Some(started) = self.started_at else {
+            return 0;
+        };
+        (now - started).num_seconds().max(0) as u32
+    }
+
+    pub fn pause_at(&mut self, now: DateTime<Utc>) {
+        self.paused_position_secs = Some(self.elapsed_secs(now));
+        self.paused = true;
+    }
+
+    pub fn resume_from_position(&mut self, now: DateTime<Utc>) {
+        let pos = self.paused_position_secs.unwrap_or(0);
+        self.started_at = Some(now - chrono::Duration::seconds(pos as i64));
+        self.paused_position_secs = None;
+        self.paused = false;
+    }
+
     pub fn start(&mut self, track: Track, now: DateTime<Utc>) {
         self.current = Some(track);
         self.started_at = Some(now);
         self.paused = false;
+        self.paused_position_secs = None;
     }
 
     pub fn enqueue(&mut self, track: Track, added_by: String) {
@@ -64,11 +90,13 @@ impl PlaybackState {
             self.current = Some(next.clone());
             self.started_at = Some(Utc::now());
             self.paused = false;
+            self.paused_position_secs = None;
             Some(next)
         } else {
             self.current = None;
             self.started_at = None;
             self.paused = false;
+            self.paused_position_secs = None;
             None
         }
     }
@@ -97,6 +125,22 @@ mod tests {
         assert_eq!(next.video_id, "a");
         assert_eq!(pb.queue.len(), 1);
         assert_eq!(pb.queue[0].track.video_id, "b");
+    }
+
+    #[test]
+    fn pause_freezes_position() {
+        let mut pb = PlaybackState::default();
+        let t0 = Utc::now();
+        pb.start(sample_track("x"), t0);
+        let t1 = t0 + chrono::Duration::seconds(90);
+        pb.pause_at(t1);
+        assert!(pb.paused);
+        assert_eq!(pb.paused_position_secs, Some(90));
+        let t2 = t1 + chrono::Duration::seconds(60);
+        assert_eq!(pb.elapsed_secs(t2), 90);
+        pb.resume_from_position(t2);
+        assert!(!pb.paused);
+        assert_eq!(pb.elapsed_secs(t2), 90);
     }
 
     #[test]
