@@ -69,7 +69,7 @@ struct FileConfig {
     #[serde(rename = "sessionId")]
     session_id: String,
     nickname: String,
-    #[serde(rename = "partyCode", skip_serializing_if = "String::is_empty")]
+    #[serde(rename = "partyCode", default, skip_serializing_if = "String::is_empty")]
     party_code: String,
 }
 
