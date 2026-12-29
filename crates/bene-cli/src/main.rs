@@ -2,8 +2,8 @@ use anyhow::{bail, Context, Result};
 use bene_core::code;
 use bene_core::id::new_session_id;
 use bene_core::playback::{PlaybackState, Track};
-use bene_party::View;
 use bene_core::session::{valid_nickname, valid_session};
+use bene_party::View;
 use bene_provider::resolve_query;
 use chrono::Utc;
 use clap::{Parser, Subcommand};
@@ -163,7 +163,9 @@ async fn main() -> Result<()> {
                 let mut view = client.get(&code).await?;
                 if view.playback.current.is_none() {
                     if !view.you_are_host {
-                        bail!("nada tocando; aguarde o host ou use `bene play` quando houver faixa");
+                        bail!(
+                            "nada tocando; aguarde o host ou use `bene play` quando houver faixa"
+                        );
                     }
                     if view.playback.queue.is_empty() {
                         bail!("fila vazia — use `bene add <busca>` ou `bene play <busca>`");
@@ -181,25 +183,19 @@ async fn main() -> Result<()> {
                 }
                 println!("Sincronizando…");
                 print_now_playing(&track);
-                let offset = playback_offset_secs(&view.playback);
-                let client2 = client.clone();
-                let code2 = code.clone();
-                play_with_end_timer(client2, code2, track, offset).await?;
+                run_local_playback_loop(client.clone(), code).await?;
             } else {
                 let view = client.get(&code).await?;
                 if !view.you_are_host {
-                    bail!("só o host pode pedir música; use `bene play` sem texto para sincronizar");
+                    bail!(
+                        "só o host pode pedir música; use `bene play` sem texto para sincronizar"
+                    );
                 }
                 println!("Resolvendo «{q}» (yt-dlp)…");
                 let track = resolve_query(&q).map_err(|e| anyhow::anyhow!(e))?;
-                let view = client.play_track(&code, &track).await?;
+                let _view = client.play_track(&code, &track).await?;
                 print_now_playing(&track);
-                let client2 = client.clone();
-                let code2 = code.clone();
-                play_with_end_timer(client2, code2, track, 0).await?;
-                if let Some(t) = view.playback.current.as_ref() {
-                    let _ = t;
-                }
+                run_local_playback_loop(client.clone(), code).await?;
             }
         }
         Cmd::Pause => {
@@ -252,15 +248,47 @@ async fn main() -> Result<()> {
 
 async fn control_and_sync(client: Arc<ApiClient>, cfg: &FileConfig, action: &str) -> Result<()> {
     let view = control(&client, cfg, action).await?;
-    if let Some(track) = view.playback.current.clone() {
-        print_now_playing(&track);
-        if !view.playback.paused {
-            let code = active_party(cfg)?;
-            let offset = playback_offset_secs(&view.playback);
-            play_with_end_timer(client, code, track, offset).await?;
-        }
+    if let Some(track) = view.playback.current.as_ref() {
+        print_now_playing(track);
+    }
+    if view.playback.current.is_some() && !view.playback.paused {
+        let code = active_party(cfg)?;
+        run_local_playback_loop(client, code).await?;
     } else {
         println!("Fila vazia / parado.");
+    }
+    Ok(())
+}
+
+/// Toca localmente enquanto houver faixa atual na party; no fim da duração faz GET (sem polling).
+/// O host avança a fila via API (`skip`); convidados só atualizam estado e seguem a faixa nova.
+async fn run_local_playback_loop(client: Arc<ApiClient>, code: String) -> Result<()> {
+    loop {
+        let view = client.get(&code).await?;
+        let Some(track) = view.playback.current.clone() else {
+            break;
+        };
+        if view.playback.paused {
+            break;
+        }
+        let offset = playback_offset_secs(&view.playback);
+        let is_host = view.you_are_host;
+        play_with_end_timer(client.clone(), code.clone(), track.clone(), offset, is_host).await?;
+
+        let view = client.get(&code).await?;
+        let Some(cur) = view.playback.current.as_ref() else {
+            break;
+        };
+        if cur.video_id != track.video_id {
+            continue;
+        }
+        if view.you_are_host && !view.playback.paused {
+            let view = client.control(&code, "skip").await?;
+            if view.playback.current.is_some() && !view.playback.paused {
+                continue;
+            }
+        }
+        break;
     }
     Ok(())
 }
@@ -270,25 +298,42 @@ async fn play_with_end_timer(
     code: String,
     track: Track,
     offset_secs: u64,
+    is_host: bool,
 ) -> Result<()> {
     let duration = track.duration_secs.max(1) as u64;
     let wait_after_start = duration.saturating_sub(offset_secs);
 
     let track_play = track.clone();
-    let play_handle = tokio::task::spawn_blocking(move || {
-        bene_playback::play_track(&track_play, offset_secs)
-    });
+    let play_handle =
+        tokio::task::spawn_blocking(move || bene_playback::play_track(&track_play, offset_secs));
 
     let client_poll = client.clone();
     let vid = track.video_id.clone();
     let poll = tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(wait_after_start)).await;
-        if let Ok(view) = client_poll.get(&code).await {
-            if let Some(cur) = view.playback.current.as_ref() {
-                if cur.video_id == vid && !view.playback.paused {
-                    println!("— faixa terminou; atualize com `bene play` ou peça skip ao host.");
+        let Ok(view) = client_poll.get(&code).await else {
+            return;
+        };
+        let Some(cur) = view.playback.current.as_ref() else {
+            return;
+        };
+        if cur.video_id != vid || view.playback.paused {
+            return;
+        }
+        if is_host {
+            match client_poll.control(&code, "skip").await {
+                Ok(view2) => {
+                    if let Some(next) = view2.playback.current.as_ref() {
+                        println!("— avanço automático na fila.");
+                        print_now_playing(next);
+                    } else {
+                        println!("— fila terminou.");
+                    }
                 }
+                Err(e) => eprintln!("auto-advance falhou: {e:#}"),
             }
+        } else {
+            println!("— faixa terminou; use `bene play` para sincronizar com o host.");
         }
     });
 
