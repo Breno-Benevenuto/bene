@@ -1,7 +1,5 @@
-mod dynamo;
 mod memory;
 
-pub use dynamo::DynamoStore;
 pub use memory::MemoryStore;
 
 use async_trait::async_trait;
@@ -26,8 +24,6 @@ pub enum StoreError {
     Quota,
     #[error("contention")]
     Throttled,
-    #[error("aws: {0}")]
-    Aws(String),
 }
 
 #[derive(Debug, Clone)]

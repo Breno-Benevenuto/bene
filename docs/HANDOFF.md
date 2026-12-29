@@ -45,13 +45,12 @@ CLI ◄── Realtime? ──┴── Supabase Postgres ◄────┘
 | --- | --- |
 | `bene-core` | Códigos, limites, modelos, sessão, playback (`Track`, fila FIFO) |
 | `bene-party` | Regras de party (host, rate limit, controles) |
-| `bene-store` | `MemoryStore` (dev) e `DynamoStore` (AWS) |
+| `bene-store` | `MemoryStore` (local dev; Supabase/Postgres futuro) |
 | `bene-api` | Rotas Axum HTTP (`routes.rs`) |
 | `bene-provider` | Lista providers + `resolve_query` (yt-dlp) |
 | `bene-playback` | Download e reprodução local |
 | `bene-cli` | Binário `bene` |
 | `bene-server` | Binário `bened` — API local com memória |
-| `lambda-http` | Handler Lambda |
 
 ### Infra como código
 

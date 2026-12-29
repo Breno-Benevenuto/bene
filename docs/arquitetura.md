@@ -38,7 +38,7 @@ Validação (código, rate limit, host, payload) no **servidor Oracle**. O CLI n
 | `bene-playback` | Player local (WMP/ffplay) | **Encoder + fan-out** na VM; CLI só **consome URL** |
 | `bene-cli` | Comandos + player local | Comandos + **`ffplay` / player no stream URL** |
 | `bene-server` | Dev / **binário de produção na Oracle** | API + motor de áudio no mesmo deploy |
-| `lambda-http` | Lambda AWS | **Legado** — remover após destroy da AWS |
+| ~~`lambda-http`~~ | ~~Lambda AWS~~ | **Removido** do workspace (v2 local) |
 
 ## Playback centralizado (decisão de produto)
 

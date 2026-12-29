@@ -12,7 +12,7 @@ async fn main() {
         .unwrap_or_else(|_| "127.0.0.1:8787".into())
         .parse()
         .expect("addr");
-    let state = state_from_env().await;
+    let state = state_from_env();
     let app = router(state);
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind");
     tracing::info!(%addr, "bened.listening");
