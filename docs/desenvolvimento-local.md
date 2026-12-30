@@ -95,9 +95,12 @@ Use o IP LAN impresso no `create`, não `127.0.0.1`, no segundo perfil.
 
 | Flag | Efeito |
 |------|--------|
-| (padrão) | Stream do servidor + ffplay aqui |
+| (padrão) | Stream do servidor + **ffplay em segundo plano** (o prompt volta na hora) |
 | `--no-listen` | Só API |
+| `--foreground` / `--wait` | Mantém o terminal bloqueado no loop de áudio (debug) |
 | `--local-playback` | Player local, sem stream |
+
+Depois de `play` ou `resume`, o CLI sobe um processo `listen-daemon` (PID em `listen.pid` no config do bene). `pause`, `skip` ou nova faixa encerram o daemon anterior; `resume`/`skip` com faixa ativa sobem outro.
 
 ## API (resumo)
 

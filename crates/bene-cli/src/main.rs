@@ -15,6 +15,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
+mod listen_daemon;
+
 #[derive(Parser)]
 #[command(name = "bene", about = "Parties musicais no terminal")]
 struct Cli {
@@ -26,6 +28,9 @@ struct Cli {
     /// Só API; não toca áudio neste PC (útil em scripts).
     #[arg(long, global = true, env = "BENE_NO_LISTEN")]
     no_listen: bool,
+    /// Bloqueia o terminal no loop de áudio (comportamento antigo; debug).
+    #[arg(long, global = true, visible_alias = "wait")]
+    foreground: bool,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -66,6 +71,13 @@ enum Cmd {
     },
     /// Dicas para hospedar na LAN/VPN (servidor em 0.0.0.0).
     Host,
+    #[command(hide = true, name = "listen-daemon")]
+    ListenDaemon {
+        #[arg(long)]
+        local_playback: bool,
+        #[arg(long)]
+        api: Option<String>,
+    },
 }
 
 #[derive(Subcommand)]
@@ -89,6 +101,7 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     let no_listen = cli.no_listen;
     let local_playback = cli.local_playback;
+    let foreground = cli.foreground;
     let mut cfg = load_config()?;
     if let Some(ref api) = cli.api {
         cfg.api_base_url = api.clone();
@@ -105,6 +118,35 @@ async fn main() -> Result<()> {
         session: cfg.session_id.clone(),
     });
     match cli.cmd {
+        Cmd::ListenDaemon {
+            local_playback: daemon_local,
+            api,
+        } => {
+            if let Some(ref a) = api {
+                cfg.api_base_url = a.clone();
+            }
+            if cfg.api_base_url.is_empty() {
+                cfg.api_base_url = "http://127.0.0.1:8787".into();
+            }
+            let client = Arc::new(ApiClient {
+                base: cfg.api_base_url.trim_end_matches('/').to_string(),
+                session: cfg.session_id.clone(),
+            });
+            let code = active_party(&cfg)?;
+            listen_daemon::write_listen_pid(std::process::id())?;
+            let run = async {
+                if daemon_local {
+                    run_local_playback_loop(client.clone(), code).await
+                } else {
+                    run_server_stream_loop(client, &cfg, code).await
+                }
+            };
+            if let Err(e) = run.await {
+                eprintln!("listen-daemon encerrou: {e:#}");
+            }
+            listen_daemon::clear_listen_pid_if_current()?;
+            return Ok(());
+        }
         Cmd::Config { cmd } => match cmd {
             ConfigCmd::Nickname { name } => {
                 if !valid_nickname(&name, 24) {
@@ -143,6 +185,7 @@ async fn main() -> Result<()> {
                 bail!("nenhuma party ativa");
             }
             client.leave(&cfg.party_code).await?;
+            listen_daemon::stop_listen_daemon()?;
             cfg.party_code.clear();
             save_config(&cfg)?;
             println!("Saiu da party.");
@@ -210,20 +253,45 @@ async fn main() -> Result<()> {
                     }
                 }
             }
-            maybe_play_audio(client.clone(), &cfg, &code, no_listen, local_playback).await?;
+            maybe_play_audio(
+                client.clone(),
+                &cfg,
+                &code,
+                no_listen,
+                local_playback,
+                foreground,
+            )
+            .await?;
         }
         Cmd::Pause => {
             let view = control(&client, &cfg, "pause").await?;
+            listen_daemon::stop_listen_daemon()?;
             if let Some(t) = view.playback.current.as_ref() {
                 print_now_playing(t);
             }
             println!("Pausado na party.");
         }
         Cmd::Resume => {
-            control_and_sync(client.clone(), &cfg, "resume", no_listen, local_playback).await?
+            control_and_sync(
+                client.clone(),
+                &cfg,
+                "resume",
+                no_listen,
+                local_playback,
+                foreground,
+            )
+            .await?
         }
         Cmd::Skip => {
-            control_and_sync(client.clone(), &cfg, "skip", no_listen, local_playback).await?
+            control_and_sync(
+                client.clone(),
+                &cfg,
+                "skip",
+                no_listen,
+                local_playback,
+                foreground,
+            )
+            .await?
         }
         Cmd::Add { query } => {
             let code = active_party(&cfg)?;
@@ -274,6 +342,7 @@ async fn control_and_sync(
     action: &str,
     no_listen: bool,
     local_playback: bool,
+    foreground: bool,
 ) -> Result<()> {
     let view = control(&client, cfg, action).await?;
     if let Some(track) = view.playback.current.as_ref() {
@@ -281,8 +350,17 @@ async fn control_and_sync(
     }
     if view.playback.current.is_some() && !view.playback.paused {
         let code = active_party(cfg)?;
-        maybe_play_audio(client, cfg, &code, no_listen, local_playback).await?;
+        maybe_play_audio(
+            client,
+            cfg,
+            &code,
+            no_listen,
+            local_playback,
+            foreground,
+        )
+        .await?;
     } else {
+        listen_daemon::stop_listen_daemon()?;
         println!("Fila vazia / parado.");
     }
     Ok(())
@@ -295,19 +373,32 @@ async fn maybe_play_audio(
     code: &str,
     no_listen: bool,
     local_playback: bool,
+    foreground: bool,
 ) -> Result<()> {
     if no_listen {
+        listen_daemon::stop_listen_daemon()?;
         println!("(sem áudio local; omita --no-listen para ouvir)");
         return Ok(());
     }
-    if local_playback {
-        run_playback_loop(client, cfg, code.to_string(), true).await?;
-    } else {
+    if !local_playback {
         if let Err(msg) = tools::require_client_player() {
             bail!("{msg}");
         }
-        println!("Conectando ao stream do servidor…");
-        run_playback_loop(client, cfg, code.to_string(), false).await?;
+    }
+    if foreground {
+        if local_playback {
+            run_playback_loop(client, cfg, code.to_string(), true).await?;
+        } else {
+            println!("Conectando ao stream do servidor…");
+            run_playback_loop(client, cfg, code.to_string(), false).await?;
+        }
+        return Ok(());
+    }
+    let pid = listen_daemon::spawn_listen_daemon(local_playback, Some(&cfg.api_base_url))?;
+    if local_playback {
+        println!("Tocando em segundo plano neste PC (daemon PID {pid}).");
+    } else {
+        println!("Stream em segundo plano (daemon PID {pid}); use pause / resume / skip no mesmo terminal.");
     }
     Ok(())
 }
