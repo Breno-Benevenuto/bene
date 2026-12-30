@@ -27,7 +27,7 @@ Se o host sair da party, outro membro vira host automaticamente.
 
 ### Pré-requisito (uma vez)
 
-1. Rode [installer/windows/](installer/windows/) **`bene-setup.exe`** (copia `bene`, `bened`, `.tools\`, PATH, `BENE_HOME` / `BENE_TOOLS_DIR`).
+1. Baixe **`bene-setup.exe`** em [GitHub Releases](https://github.com/Breno-Benevenuto/bene/releases) (ou compile localmente — [installer/windows/](installer/windows/)). O instalador copia `bene`, `bened`, `.tools\`, PATH, `BENE_HOME` / `BENE_TOOLS_DIR`.
 2. **Feche e abra o terminal** para carregar o PATH.
 3. (Opcional) Na instalação, marque o snippet do profile para **`b!`** / **`b!play`** no PowerShell — ou use [docs/profile-snippet-b.txt](docs/profile-snippet-b.txt).
 
