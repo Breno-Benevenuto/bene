@@ -157,8 +157,22 @@ function b! { & "$PWD\b.cmd" @args }
 
 Depois: `b! play foo`, `b! host`, etc. Alternativa: `.\scripts\b.ps1 play foo`.
 
+## Performance (`play` / `resume`)
+
+| Caminho | Comportamento |
+|---------|----------------|
+| `play` com mesma busca recente | Cache em memória no servidor (metadados yt-dlp `-j`, até ~128 chaves) |
+| `resume` após `pause` | Servidor reinicia o encoder com **ffmpeg `-ss`** na posição salva; URLs diretas (`yt-dlp -g`) também ficam em cache por faixa |
+| Trade-off | Cache acelera re-busca e resume; URLs do YouTube expiram — em falha, o servidor resolve de novo. Pausa longa ainda encerra o pump (economia de CPU/banda) |
+
+## Janela de console (Windows)
+
+`listen-daemon`, **ffplay**, **yt-dlp** e **ffmpeg** são spawnados com `CREATE_NO_WINDOW` — nenhuma janela CMD deve ficar visível durante o áudio em segundo plano.
+
 ## API (resumo)
 
 - `POST /v1/parties/:code/play` — `{ "query": "..." }`
 - `POST /v1/parties/:code/control/pause|resume|…`
 - `GET /v1/parties/:code/stream?session=…` — áudio (membro da party)
+
+Segurança do modelo fino: [seguranca.md](seguranca.md)

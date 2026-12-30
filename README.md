@@ -1,51 +1,79 @@
 # BENE
 
-CLI multiplataforma para parties musicais. Participantes entram com um código de convite, montam uma fila coletiva e **escutam o mesmo stream** (playback centralizado), com estado da party no **Supabase**.
+CLI multiplataforma para parties musicais: convite por código, fila coletiva e **um stream** sincronizado (servidor resolve e envia áudio; cliente fino).
 
-**Stack:** Rust (workspace Cargo). Produção alvo: **Oracle Cloud** (API + áudio) + **Supabase** (Postgres). **Cloudflare Tunnel** opcional (HTTPS sem domínio próprio).
+**Stack:** Rust (workspace Cargo). Produção alvo: **Oracle Cloud** + **Supabase**. Infra **AWS** em `infra/terraform` é legado (não faz parte do caminho v2 após destroy).
 
-Especificação: [docs/especificacao.md](docs/especificacao.md) · Arquitetura: [docs/arquitetura.md](docs/arquitetura.md) · Custos: [docs/custos.md](docs/custos.md)
+Documentação: [especificacao](docs/especificacao.md) · [arquitetura](docs/arquitetura.md) · [desenvolvimento local](docs/desenvolvimento-local.md) · [segurança](docs/seguranca.md)
 
-## Estado do código
+## Quick start (Windows)
 
-Fases **1–4 (parcial)** em Rust: CLI, `bene-server`, API HTTP, fila, auto-advance (host, player local legado). **Migração v2:** Postgres/Supabase store, encoder na Oracle, CLI só stream — ver arquitetura.
-
-Infra **AWS** (`infra/terraform`) é **legado**; após `terraform destroy` na conta do projeto, só Oracle + Supabase.
-
-## Pré-requisitos (dev)
-
-- [Rust](https://rustup.rs/) (stable)
-- Windows: MSVC ou MinGW para build local
-- [yt-dlp](https://github.com/yt-dlp/yt-dlp) + ffmpeg (dev local e futura VM Oracle)
-
-## Rodar localmente
+**Dev (Rust na máquina):**
 
 ```powershell
-cargo run -p bene-server
-cargo run -p bene-cli -- config nickname SeuNome
-cargo run -p bene-cli -- create
-cargo run -p bene-cli -- join ABCDE
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-tools.ps1
+cargo build --release -p bene-cli -p bene-server
+$env:BENE_LAN = "1"   # opcional: festa na VPN/LAN
+.\b.cmd host          # terminal A — servidor
+.\b.cmd create Breno  # terminal B
+.\b.cmd play nome da musica   # sem aspas; prompt volta (listen em segundo plano)
 ```
 
-Servidor: `BENE_ADDR=127.0.0.1:8787` (padrão) ou `BENE_LAN=1` para festa na VPN/LAN (`0.0.0.0:8787`). Ver [docs/desenvolvimento-local.md](docs/desenvolvimento-local.md).
+**Usuário final:** instalador em [installer/windows/](installer/windows/) (`bene-setup.exe` via `scripts\build-installer.ps1`). Depois: `bened` + `bene create` como acima.
 
-## Produção (alvo v2)
+**Menos digitação (PowerShell):** copie [docs/profile-snippet-b.txt](docs/profile-snippet-b.txt) para o `$PROFILE`, ou use:
 
-1. VM **Oracle Always Free** com `bened` (API + stream).
-2. Projeto **Supabase** com schema parties/playback (a documentar na migração).
-3. (Opcional) **cloudflared** na VM — URL pública sem comprar domínio.
+```powershell
+.\scripts\b.ps1 play nome da musica
+.\scripts\b!play.cmd nome da musica
+```
 
-## Testes
+Com o snippet: `b!play nome da musica` (sem espaço após `b!`).
+
+## Dois terminais (teste rápido)
+
+| Terminal A | Terminal B |
+|------------|------------|
+| `.\b.cmd host` ou `cargo run -p bene-server` | `.\b.cmd create Nick` |
+| | `.\b.cmd play artista musica` |
+| | `.\b.cmd pause` / `resume` / `skip` |
+
+`play` e `resume` sobem um **`listen-daemon`** (ffplay sem bloquear o CMD). `pause` / `skip` encerram o daemon anterior. Debug: `--foreground` mantém o loop no terminal.
+
+## Rede (VPN / LAN)
+
+| Variável | Efeito |
+|----------|--------|
+| (padrão) | Servidor em `127.0.0.1:8787` |
+| `BENE_LAN=1` | `0.0.0.0:8787` — amigos usam `bene join CODIGO --api http://SEU_IP:8787` |
+| `BENE_ADDR=host:porta` | Sobrescreve o bind |
+
+Reiniciar o servidor apaga parties em memória → `create` de novo. Ver [desenvolvimento-local.md](docs/desenvolvimento-local.md#festa-em-dois-pcs-vpn--lan-sem-cloud).
+
+## Segurança (resumo)
+
+- CLI padrão: **só API**; servidor faz resolve/stream (`play` / `add` não exigem yt-dlp no cliente).
+- Stream autenticado por `session` de membro.
+- Não commitar `.tools/`; ferramentas via setup-tools ou instalador.
+- Detalhes: [docs/seguranca.md](docs/seguranca.md).
+
+## Desenvolvimento
+
+Pré-requisitos: Rust stable, yt-dlp + ffmpeg no servidor (`setup-tools`).
 
 ```powershell
 cargo test --workspace
+cargo run -p bene-server
+cargo run -p bene-cli -- create
 ```
 
-## Fases
+Flags úteis: `--no-listen` (só controle remoto), `--local-playback` (legado no PC).
 
-1. Fundação — Rust, CLI, HTTP.
-2. Parties — salas, host, permissões.
-3. Fila — busca, providers.
-4. Player — local (legado) → **stream Oracle**.
-5. Supabase + Realtime + deploy Oracle.
-6. TUI e estabilização.
+## Fases do produto
+
+1. Fundação — CLI, HTTP  
+2. Parties — salas, host  
+3. Fila — busca, providers  
+4. Player — stream centralizado  
+5. Supabase + deploy Oracle  
+6. TUI e estabilização  

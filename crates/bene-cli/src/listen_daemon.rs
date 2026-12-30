@@ -1,6 +1,7 @@
 //! Processo em segundo plano que escuta o stream (ffplay) sem bloquear o terminal.
 
 use anyhow::{Context, Result};
+use bene_core::process;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -70,7 +71,9 @@ pub fn clear_listen_pid_if_current() -> Result<()> {
 pub fn kill_process(pid: u32) {
     #[cfg(unix)]
     {
-        let _ = Command::new("kill")
+        let mut cmd = Command::new("kill");
+        process::hide_console(&mut cmd);
+        let _ = cmd
             .args(["-TERM", &pid.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -79,7 +82,9 @@ pub fn kill_process(pid: u32) {
     }
     #[cfg(windows)]
     {
-        let _ = Command::new("taskkill")
+        let mut cmd = Command::new("taskkill");
+        process::hide_console(&mut cmd);
+        let _ = cmd
             .args(["/F", "/T", "/PID", &pid.to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -126,7 +131,9 @@ fn apply_detached_flags(cmd: &mut Command) {
         use std::os::windows::process::CommandExt;
         const DETACHED_PROCESS: u32 = 0x0000_0008;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        cmd.creation_flags(
+            DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | process::CREATE_NO_WINDOW,
+        );
     }
 }
 

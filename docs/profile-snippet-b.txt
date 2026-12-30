@@ -1,7 +1,32 @@
-# Snippet opcional para o perfil do PowerShell (atalho `b!` → bene)
+# Snippet opcional para o perfil do PowerShell (atalhos sem aspas em buscas)
 # Copie para $PROFILE ou importe: . "$env:LOCALAPPDATA\Programs\Bene\docs\profile-snippet-b.txt"
+
+$BeneRoot = $env:BENE_HOME
+if (-not $BeneRoot) {
+    $BeneRoot = "$env:LOCALAPPDATA\Programs\Bene"
+}
+$BeneCmd = Join-Path $BeneRoot "b.cmd"
+if (-not (Test-Path -LiteralPath $BeneCmd)) {
+    $RepoRoot = Split-Path -Parent $PSScriptRoot
+    $BeneCmd = Join-Path $RepoRoot "b.cmd"
+}
 
 function b! {
     param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Args)
-    & bene @Args
+    & $BeneCmd @Args
 }
+
+function b!play {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Args)
+    & $BeneCmd play @Args
+}
+
+function b!add {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Args)
+    & $BeneCmd add @Args
+}
+
+# Exemplos (sem aspas):
+#   b!play nome da musica
+#   b! create Breno
+#   b! host
