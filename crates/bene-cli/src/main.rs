@@ -122,6 +122,7 @@ async fn main() -> Result<()> {
             local_playback: daemon_local,
             api,
         } => {
+            bene_core::process::free_console();
             if let Some(ref a) = api {
                 cfg.api_base_url = a.clone();
             }

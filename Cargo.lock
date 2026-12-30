@@ -210,9 +210,11 @@ name = "bene-core"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "libc",
  "rand 0.8.8",
  "serde",
  "uuid",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]

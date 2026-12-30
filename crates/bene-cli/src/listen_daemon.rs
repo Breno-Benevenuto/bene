@@ -105,7 +105,7 @@ pub fn spawn_listen_daemon(local_playback: bool, api: Option<&str>) -> Result<u3
     if let Some(api) = api.filter(|s| !s.is_empty()) {
         cmd.arg("--api").arg(api);
     }
-    apply_detached_flags(&mut cmd);
+    process::apply_background_child(&mut cmd);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -115,27 +115,6 @@ pub fn spawn_listen_daemon(local_playback: bool, api: Option<&str>) -> Result<u3
     Ok(pid)
 }
 
-fn apply_detached_flags(cmd: &mut Command) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        unsafe {
-            cmd.pre_exec(|| {
-                libc::setsid();
-                Ok(())
-            });
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        cmd.creation_flags(
-            DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | process::CREATE_NO_WINDOW,
-        );
-    }
-}
 
 #[cfg(test)]
 mod tests {

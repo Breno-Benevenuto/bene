@@ -59,6 +59,8 @@ bene status
 
 O áudio toca neste PC em segundo plano; o prompt volta após `play` / `resume`. Reiniciar o servidor **apaga** a party → rode `create` de novo.
 
+**Windows:** deixe o terminal do **`bened`** aberto (é o servidor). O escuta em segundo plano (`listen-daemon`, ffplay, yt-dlp) roda **sem janela de console** — não deve piscar CMD ao tocar música.
+
 ### B) Dois PCs na LAN ou VPN (ex.: Tailscale)
 
 **PC do host (quem toca / quem sobe o servidor):**
@@ -178,9 +180,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-tools.ps1
 cargo build --release -p bene-cli -p bene-server
 ```
 
+**Terminal 1 — servidor (antes de `bene create`):**
+
+```powershell
+.\target\release\bened.exe
+# ou: .\scripts\host.cmd  /  .\b.cmd host  /  cargo run -p bene-server
+```
+
+**Terminal 2 — CLI** com `.\b.cmd …` ou `.\target\release\bene.exe …`.
+
 | Forma | Uso |
 |-------|-----|
-| `.\b.cmd …` | Aponta para `target\release\` (ou `debug\`); `.\b.cmd host` sobe o `bened` |
+| `.\b.cmd …` | Aponta para `target\release\` (ou `debug\`); `.\b.cmd host` ou `.\scripts\host.cmd` sobe o `bened` |
 | `.\scripts\b.ps1 …` | Igual a `b.cmd` |
 | `.\scripts\b!play.cmd nome da musica` | `play` sem aspas via build local |
 | `cargo run -p bene-server` / `cargo run -p bene-cli -- …` | Build de desenvolvimento |

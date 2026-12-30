@@ -168,7 +168,7 @@ Depois: `b! play foo`, `b! host`, etc. Alternativa: `.\scripts\b.ps1 play foo`.
 
 ## Janela de console (Windows)
 
-`listen-daemon`, **ffplay**, **yt-dlp** e **ffmpeg** são spawnados com `CREATE_NO_WINDOW` — nenhuma janela CMD deve ficar visível durante o áudio em segundo plano.
+`listen-daemon` chama `FreeConsole()` no Windows; **ffplay**, **yt-dlp** e **ffmpeg** usam `CREATE_NO_WINDOW` (sem `DETACHED_PROCESS`, que pisca CMD). O terminal onde roda **`bened`** permanece aberto — só o escuta/filhos ficam invisíveis.
 
 ## API (resumo)
 
