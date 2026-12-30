@@ -93,7 +93,45 @@ pub fn kill_process(pid: u32) {
     }
 }
 
-/// Sobe `bene listen-daemon` destacado e grava o PID.
+/// Retorna true se o processo ainda existe (PID válido).
+pub fn is_process_alive(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        unsafe { libc::kill(pid as i32, 0) == 0 }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let filter = format!("PID eq {pid}");
+        let output = Command::new("tasklist")
+            .args(["/FI", &filter, "/NH"])
+            .creation_flags(process::CREATE_NO_WINDOW)
+            .output();
+        match output {
+            Ok(out) if out.status.success() => {
+                let text = String::from_utf8_lossy(&out.stdout);
+                text.contains(&pid.to_string()) && !text.contains("No tasks")
+            }
+            _ => false,
+        }
+    }
+}
+
+/// Garante um `listen-daemon` em execução; reutiliza o PID se ainda vivo.
+pub fn ensure_listen_daemon(local_playback: bool, api: Option<&str>) -> Result<u32> {
+    if let Some(pid) = read_listen_pid()? {
+        if is_process_alive(pid) {
+            return Ok(pid);
+        }
+        clear_listen_pid_file()?;
+    }
+    spawn_listen_daemon(local_playback, api)
+}
+
+/// Sobe `bene listen-daemon` destacado e grava o PID (encerra daemon anterior).
 pub fn spawn_listen_daemon(local_playback: bool, api: Option<&str>) -> Result<u32> {
     stop_listen_daemon()?;
     let exe = std::env::current_exe().context("current_exe")?;
@@ -105,7 +143,7 @@ pub fn spawn_listen_daemon(local_playback: bool, api: Option<&str>) -> Result<u3
     if let Some(api) = api.filter(|s| !s.is_empty()) {
         cmd.arg("--api").arg(api);
     }
-    apply_detached_flags(&mut cmd);
+    process::apply_background_child(&mut cmd);
     cmd.stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -115,32 +153,17 @@ pub fn spawn_listen_daemon(local_playback: bool, api: Option<&str>) -> Result<u3
     Ok(pid)
 }
 
-fn apply_detached_flags(cmd: &mut Command) {
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        unsafe {
-            cmd.pre_exec(|| {
-                libc::setsid();
-                Ok(())
-            });
-        }
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        cmd.creation_flags(
-            DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | process::CREATE_NO_WINDOW,
-        );
-    }
-}
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::env;
+
+    #[test]
+    fn current_process_is_alive() {
+        assert!(is_process_alive(std::process::id()));
+        assert!(!is_process_alive(0));
+    }
 
     #[test]
     fn pid_roundtrip_tmpdir() {

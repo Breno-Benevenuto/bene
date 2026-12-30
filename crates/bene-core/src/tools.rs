@@ -1,3 +1,4 @@
+use crate::process;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -69,16 +70,15 @@ pub fn executable_available(path: &Path) -> bool {
         return path.is_file();
     }
     let name = path.to_string_lossy();
-    Command::new(&*name)
-        .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-        || Command::new(&*name)
-            .arg("-version")
+    let probe = |args: &[&str]| {
+        let mut cmd = Command::new(&*name);
+        process::hide_console(&mut cmd);
+        cmd.args(args)
             .output()
             .map(|o| o.status.success())
             .unwrap_or(false)
+    };
+    probe(&["--version"]) || probe(&["-version"])
 }
 
 /// Oracle / nuvem: só **yt-dlp** no servidor (stream HTTP). ffplay fica no PC do CLI.
