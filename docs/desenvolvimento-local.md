@@ -8,7 +8,13 @@ O binário Rust **não** inclui yt-dlp/ffmpeg dentro do `.exe`. Para deploy na n
 
 ```powershell
 # Windows (na raiz do repo)
-.\scripts\setup-tools.ps1
+.\scripts\setup-tools.cmd
+```
+
+Se preferir o `.ps1` e o Windows bloquear execução de scripts:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-tools.ps1
 ```
 
 ```bash
