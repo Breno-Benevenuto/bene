@@ -1,6 +1,6 @@
 use bene_api::{router, state_from_env};
+use bene_core::net;
 use bene_core::tools;
-use std::net::SocketAddr;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -18,13 +18,13 @@ async fn main() {
         tools_dir = %tools::tools_dir_display(),
         "bene.server.stream_only"
     );
-    let addr: SocketAddr = std::env::var("BENE_ADDR")
-        .unwrap_or_else(|_| "127.0.0.1:8787".into())
-        .parse()
-        .expect("addr");
+    let addr = net::default_listen_addr();
     let state = state_from_env();
     let app = router(state);
     let listener = tokio::net::TcpListener::bind(addr).await.expect("bind");
     tracing::info!(%addr, "bened.listening");
+    for url in net::join_api_urls(addr.port()) {
+        tracing::info!(join_api = %url, "bened.lan.join_hint");
+    }
     axum::serve(listener, app).await.expect("serve");
 }

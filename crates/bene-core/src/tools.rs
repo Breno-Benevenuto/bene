@@ -51,6 +51,10 @@ pub fn ffplay() -> PathBuf {
     resolve_executable("ffplay", "BENE_FFPLAY")
 }
 
+pub fn ffmpeg() -> PathBuf {
+    resolve_executable("ffmpeg", "BENE_FFMPEG")
+}
+
 pub fn executable_available(path: &Path) -> bool {
     if path.components().count() > 1 || path.is_absolute() {
         return path.is_file();
@@ -71,16 +75,24 @@ pub fn executable_available(path: &Path) -> bool {
 /// Oracle / nuvem: só **yt-dlp** no servidor (stream HTTP). ffplay fica no PC do CLI.
 pub fn require_server_playback_tools() -> Result<(), String> {
     let ytdlp = ytdlp();
-    if executable_available(&ytdlp) {
-        return Ok(());
+    if !executable_available(&ytdlp) {
+        return Err(format!(
+            "yt-dlp ausente no servidor (tentado: {}).\n\n\
+             Instale no PATH ou rode scripts/setup-tools.ps1 (Windows) / scripts/setup-tools.sh (Linux)\n\
+             ou defina BENE_TOOLS_DIR / BENE_YTDLP.\n\
+             O player (ffplay) é no computador que roda o CLI, não na VM.",
+            ytdlp.display()
+        ));
     }
-    Err(format!(
-        "yt-dlp ausente no servidor (tentado: {}).\n\n\
-         Instale no PATH ou rode scripts/setup-tools.ps1 (Windows) / scripts/setup-tools.sh (Linux)\n\
-         ou defina BENE_TOOLS_DIR / BENE_YTDLP.\n\
-         O player (ffplay) é no computador que roda o CLI, não na VM.",
-        ytdlp.display()
-    ))
+    let ffmpeg = ffmpeg();
+    if !executable_available(&ffmpeg) {
+        return Err(format!(
+            "ffmpeg ausente no servidor (tentado: {}; necessário para resume com posição).\n\
+             Instale ffmpeg no PATH ou via setup-tools.",
+            ffmpeg.display()
+        ));
+    }
+    Ok(())
 }
 
 /// Cliente remoto que escuta o stream precisa de ffplay (ou `--local-playback`).

@@ -27,7 +27,7 @@ cargo run -p bene-cli -- create
 cargo run -p bene-cli -- join ABCDE
 ```
 
-Variável opcional: `BENE_ADDR=127.0.0.1:8787`
+Servidor: `BENE_ADDR=127.0.0.1:8787` (padrão) ou `BENE_LAN=1` para festa na VPN/LAN (`0.0.0.0:8787`). Ver [docs/desenvolvimento-local.md](docs/desenvolvimento-local.md).
 
 ## Produção (alvo v2)
 

@@ -7,19 +7,20 @@ use tokio::process::Command as TokioCommand;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 
-/// Lê stdout do yt-dlp e republica para assinantes HTTP.
+/// Lê áudio (yt-dlp ± ffmpeg) e republica para assinantes HTTP/ffplay.
 pub struct AudioPump {
     tx: broadcast::Sender<Vec<u8>>,
     join: JoinHandle<()>,
 }
 
 impl AudioPump {
-    pub fn spawn(webpage_url: &str) -> anyhow::Result<Self> {
+    /// `start_offset_secs`: posição na faixa (ex.: após `resume` do host).
+    pub fn spawn(webpage_url: &str, start_offset_secs: u32) -> anyhow::Result<Self> {
         let url = webpage_url.to_string();
         let (tx, _) = broadcast::channel::<Vec<u8>>(48);
         let tx_worker = tx.clone();
         let join = tokio::spawn(async move {
-            if let Err(e) = pump_ytdlp(&url, tx_worker).await {
+            if let Err(e) = pump_audio(&url, start_offset_secs, tx_worker).await {
                 tracing::warn!(error = %e, "stream.pump.end");
             }
         });
@@ -37,7 +38,24 @@ impl Drop for AudioPump {
     }
 }
 
-async fn pump_ytdlp(url: &str, tx: broadcast::Sender<Vec<u8>>) -> anyhow::Result<()> {
+async fn pump_audio(
+    webpage_url: &str,
+    start_offset_secs: u32,
+    tx: broadcast::Sender<Vec<u8>>,
+) -> anyhow::Result<()> {
+    if start_offset_secs == 0 {
+        return pump_ytdlp_stdout(webpage_url, tx).await;
+    }
+    let direct = tokio::task::spawn_blocking({
+        let url = webpage_url.to_string();
+        move || resolve_direct_stream_url(&url)
+    })
+    .await
+    .context("resolve join")??;
+    pump_ffmpeg_from_offset(&direct, start_offset_secs, tx).await
+}
+
+async fn pump_ytdlp_stdout(url: &str, tx: broadcast::Sender<Vec<u8>>) -> anyhow::Result<()> {
     let mut child = TokioCommand::new(tools::ytdlp())
         .args([
             "-f",
@@ -56,6 +74,73 @@ async fn pump_ytdlp(url: &str, tx: broadcast::Sender<Vec<u8>>) -> anyhow::Result
     let mut buf = [0u8; 16_384];
     loop {
         let n = stdout.read(&mut buf).await.context("read yt-dlp")?;
+        if n == 0 {
+            break;
+        }
+        if tx.send(buf[..n].to_vec()).is_err() {
+            break;
+        }
+    }
+    let _ = child.kill().await;
+    Ok(())
+}
+
+fn resolve_direct_stream_url(webpage_url: &str) -> anyhow::Result<String> {
+    let out = Command::new(tools::ytdlp())
+        .args([
+            "-f",
+            "bestaudio/best",
+            "--no-playlist",
+            "--no-warnings",
+            "-g",
+            webpage_url,
+        ])
+        .stderr(Stdio::null())
+        .output()
+        .context("yt-dlp -g")?;
+    if !out.status.success() {
+        anyhow::bail!("yt-dlp -g falhou");
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let line = text
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .context("URL vazia")?;
+    Ok(line.trim().to_string())
+}
+
+async fn pump_ffmpeg_from_offset(
+    stream_url: &str,
+    start_offset_secs: u32,
+    tx: broadcast::Sender<Vec<u8>>,
+) -> anyhow::Result<()> {
+    let offset = start_offset_secs.to_string();
+    let mut child = TokioCommand::new(tools::ffmpeg())
+        .args([
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-ss",
+            &offset,
+            "-i",
+            stream_url,
+            "-f",
+            "mp3",
+            "-vn",
+            "-acodec",
+            "libmp3lame",
+            "-q:a",
+            "5",
+            "pipe:1",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .context("ffmpeg seek spawn")?;
+    let mut stdout = child.stdout.take().context("ffmpeg stdout")?;
+    let mut buf = [0u8; 16_384];
+    loop {
+        let n = stdout.read(&mut buf).await.context("read ffmpeg")?;
         if n == 0 {
             break;
         }

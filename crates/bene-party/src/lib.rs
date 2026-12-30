@@ -432,6 +432,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn pause_resume_keeps_position() {
+        let store = Arc::new(MemoryStore::new()) as Arc<dyn Store>;
+        let svc = Service {
+            store: store.clone(),
+            limits: Set::default_limits(),
+        };
+        let host = "aaaaaaaaaaaaaaaa";
+        let v = svc.create(host, "Host").await.unwrap();
+        svc.start_track(&v.code, host, track("live"))
+            .await
+            .unwrap();
+        let mut pb = store.get_playback(&v.code).await.unwrap();
+        let t0 = chrono::Utc::now();
+        pb.started_at = Some(t0);
+        store.save_playback(&v.code, pb).await.unwrap();
+        let pause_at = t0 + chrono::Duration::seconds(42);
+        store
+            .save_playback(
+                &v.code,
+                {
+                    let mut pb = store.get_playback(&v.code).await.unwrap();
+                    pb.pause_at(pause_at);
+                    pb
+                },
+            )
+            .await
+            .unwrap();
+        let view = svc.control(&v.code, host, "resume").await.unwrap();
+        assert!(!view.playback.paused);
+        let elapsed = view.playback.elapsed_secs(chrono::Utc::now());
+        assert!(
+            (40..=45).contains(&elapsed),
+            "elapsed after resume {elapsed}"
+        );
+    }
+
+    #[tokio::test]
     async fn member_can_enqueue_not_start() {
         let store = Arc::new(MemoryStore::new()) as Arc<dyn Store>;
         let svc = Service {

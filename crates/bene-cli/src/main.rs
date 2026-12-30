@@ -1,5 +1,6 @@
 use anyhow::{bail, Context, Result};
 use bene_core::code;
+use bene_core::net;
 use bene_core::tools;
 use bene_core::id::new_session_id;
 use bene_core::playback::{PlaybackState, Track};
@@ -63,6 +64,8 @@ enum Cmd {
     Search {
         query: Vec<String>,
     },
+    /// Dicas para hospedar na LAN/VPN (servidor em 0.0.0.0).
+    Host,
 }
 
 #[derive(Subcommand)]
@@ -121,6 +124,7 @@ async fn main() -> Result<()> {
             if view.you_are_host {
                 println!("Você é o host.");
             }
+            print_join_hints(&cfg.api_base_url, &view.code);
         }
         Cmd::Join { code, nickname } => {
             let nick = need_nickname(&cfg, nickname)?;
@@ -257,6 +261,9 @@ async fn main() -> Result<()> {
                 println!("  {}", track.webpage_url);
             }
         }
+        Cmd::Host => {
+            print_host_guide(&cfg.api_base_url);
+        }
     }
     Ok(())
 }
@@ -303,6 +310,44 @@ async fn maybe_play_audio(
         run_playback_loop(client, cfg, code.to_string(), false).await?;
     }
     Ok(())
+}
+
+fn print_join_hints(api_base: &str, party_code: &str) {
+    let port = net::port_from_api_base(api_base);
+    let urls = net::join_api_urls(port);
+    if urls.is_empty() {
+        return;
+    }
+    println!();
+    println!("Amigos na mesma VPN/LAN (sem abrir porta na internet):");
+    for url in &urls {
+        let norm = code::normalize(party_code);
+        println!("  bene join {norm} --api {url}");
+    }
+    println!(
+        "(Servidor: BENE_LAN=1 ou BENE_ADDR=0.0.0.0:{port}; áudio protegido por código da party + sessionId.)"
+    );
+}
+
+fn print_host_guide(api_base: &str) {
+    let port = net::port_from_api_base(api_base);
+    println!("Hospedar festa na LAN/VPN (sem cloud):");
+    println!();
+    println!("1) No PC que toca o áudio, suba o servidor em todas as interfaces:");
+    println!("     BENE_LAN=1 cargo run -p bene-server");
+    println!("   ou: BENE_ADDR=0.0.0.0:{port} cargo run -p bene-server");
+    println!();
+    println!("2) Neste PC, crie a party:");
+    println!("     bene create");
+    println!("   API atual: {api_base}");
+    println!();
+    println!("3) Amigos (exemplo após create):");
+    print_join_hints(api_base, "CODIGO");
+    println!();
+    println!(
+        "Segurança: use VPN (ex.: Tailscale 100.x) ou Wi‑Fi doméstico; evite port-forward. \
+         O stream exige membro da party (`GET …/stream?session=`)."
+    );
 }
 
 fn party_http_err(e: reqwest::Error, code: &str) -> anyhow::Error {
@@ -362,7 +407,12 @@ async fn run_server_stream_loop(
             }
             continue;
         }
-        println!("Stream do servidor…");
+        let offset = playback_offset_secs(&view.playback);
+        if offset > 0 {
+            println!("Stream do servidor (a partir de {offset}s)…");
+        } else {
+            println!("Stream do servidor…");
+        }
         print_now_playing(&track);
         let url = client.stream_url(&code);
         let vid = track.video_id.clone();
@@ -437,7 +487,18 @@ async fn run_local_playback_loop(client: Arc<ApiClient>, code: String) -> Result
             break;
         };
         if view.playback.paused {
-            break;
+            println!("Pausado — aguardando resume do host…");
+            loop {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                let v = client.get(&code).await?;
+                if !v.playback.paused {
+                    break;
+                }
+                if v.playback.current.is_none() {
+                    return Ok(());
+                }
+            }
+            continue;
         }
         let offset = playback_offset_secs(&view.playback);
         let is_host = view.you_are_host;
