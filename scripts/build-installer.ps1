@@ -17,6 +17,9 @@ Write-Host "==> cargo build --release (bene-cli, bene-server)"
 Push-Location $Root
 try {
     cargo build --release -p bene-cli -p bene-server
+    if ($LASTEXITCODE -ne 0) {
+        throw "cargo build falhou com código de saída $LASTEXITCODE"
+    }
 } finally {
     Pop-Location
 }
