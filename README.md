@@ -27,41 +27,39 @@ Se o host sair da party, outro membro vira host automaticamente.
 
 ### Pré-requisito (uma vez)
 
-**Dev (repo):**
+1. Rode [installer/windows/](installer/windows/) **`bene-setup.exe`** (copia `bene`, `bened`, `.tools\`, PATH, `BENE_HOME` / `BENE_TOOLS_DIR`).
+2. **Feche e abra o terminal** para carregar o PATH.
+3. (Opcional) Na instalação, marque o snippet do profile para **`b!`** / **`b!play`** no PowerShell — ou use [docs/profile-snippet-b.txt](docs/profile-snippet-b.txt).
 
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-tools.ps1
-cargo build --release -p bene-cli -p bene-server
-```
-
-**Instalado:** [installer/windows/](installer/windows/) (`bene-setup.exe`). Feche e abra o terminal após instalar (PATH + `BENE_HOME`).
+Desenvolvimento a partir do clone: ver [Desenvolvimento no repo](#desenvolvimento-no-repo).
 
 ### A) Mesmo PC — dois terminais
 
 **Terminal 1 — servidor (deixe aberto):**
 
 ```powershell
-cd C:\caminho\para\bene
-.\b.cmd host
-# ou: cargo run -p bene-server
+bened
 ```
 
 **Terminal 2 — host da party:**
 
 ```powershell
-cd C:\caminho\para\bene
-.\b.cmd config nickname Breno
-.\b.cmd create Breno
-.\b.cmd play nome da musica
-.\b.cmd pause
-.\b.cmd resume
-.\b.cmd skip
-.\b.cmd add outra musica na fila
-.\b.cmd queue
-.\b.cmd status
+bene config nickname Breno
+bene create Breno
+bene play nome da musica
+# ou, com snippet do instalador no $PROFILE:
+b!play nome da musica
+bene pause
+bene resume
+bene skip
+bene add outra musica na fila
+bene queue
+bene status
 ```
 
 O áudio toca neste PC em segundo plano; o prompt volta após `play` / `resume`. Reiniciar o servidor **apaga** a party → rode `create` de novo.
+
+**Windows:** deixe o terminal do **`bened`** aberto (é o servidor). O escuta em segundo plano (`listen-daemon`, ffplay, yt-dlp) roda **sem janela de console** — não deve piscar CMD ao tocar música.
 
 ### B) Dois PCs na LAN ou VPN (ex.: Tailscale)
 
@@ -69,11 +67,11 @@ O áudio toca neste PC em segundo plano; o prompt volta após `play` / `resume`.
 
 ```powershell
 $env:BENE_LAN = "1"
-.\b.cmd host
+bened
 # outro terminal no mesmo PC:
-.\b.cmd create Host
-.\b.cmd host
-# (comando host imprime: bene join CODIGO --api http://SEU_IP:8787)
+bene create Host
+bene host
+# (`bene host` imprime: bene join CODIGO --api http://SEU_IP:8787)
 ```
 
 **PC do convidado:**
@@ -98,21 +96,24 @@ Para simular host + convidado no **mesmo** Windows, use dois PCs na LAN ou outra
 
 ## Atalhos Windows
 
+Após o **instalador** (PATH + `BENE_HOME`):
+
 | Forma | Uso |
 |-------|-----|
-| `bene …` / `bened` | Após build ou instalador (PATH) |
-| `.\b.cmd …` | Na raiz do repo; `b.cmd host` sobe o servidor |
-| `.\scripts\b.ps1 …` | Encaminha para `b.cmd` |
-| `.\scripts\b!play.cmd nome da musica` | `play` sem aspas |
-| `b!play nome da musica` | Com snippet do instalador ou [profile-snippet-b.txt](docs/profile-snippet-b.txt) |
+| `bene …` | CLI (party, fila, controle) |
+| `bened` | Servidor (API + stream na porta **8787**) |
+| `b!play nome da musica` | `bene play …` sem aspas — com snippet do instalador ou [profile-snippet-b.txt](docs/profile-snippet-b.txt) |
+| `b! …` | Encaminha o resto da linha para `bene` (mesmo snippet) |
 
-Instalador: tarefa opcional **b! / b!play no PowerShell** (idempotente). Variáveis: `BENE_HOME`, `BENE_TOOLS_DIR`.
+Variáveis de ambiente úteis: **`BENE_HOME`** (pasta de instalação), **`BENE_TOOLS_DIR`** (yt-dlp/ffmpeg).
+
+**Só no clone do repositório** (sem depender do PATH): `.\b.cmd …` e `.\scripts\b!play.cmd` — ver [Desenvolvimento no repo](#desenvolvimento-no-repo).
 
 ---
 
 ## Comandos (`bene`)
 
-Substitua `bene` por `.\b.cmd` no repo. Argumentos com espaço **não precisam de aspas** se o resto da linha for um único comando (`play`, `add`, `search`).
+Exemplos assumem `bene` / `bened` no **PATH** (instalador ou `cargo build --release`). Argumentos com espaço **não precisam de aspas** se o resto da linha for um único comando (`play`, `add`, `search`), ou use `b!play …` no PowerShell.
 
 ### Party e conta
 
@@ -167,6 +168,35 @@ Substitua `bene` por `.\b.cmd` no repo. Argumentos com espaço **não precisam d
 | `BENE_ADDR=…` | Sobrescreve |
 
 Não exponha a porta na internet pública sem túnel; use VPN/LAN + código da party. Ver [seguranca.md](docs/seguranca.md).
+
+---
+
+## Desenvolvimento no repo
+
+Na raiz do clone, sem instalar:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-tools.ps1
+cargo build --release -p bene-cli -p bene-server
+```
+
+**Terminal 1 — servidor (antes de `bene create`):**
+
+```powershell
+.\target\release\bened.exe
+# ou: .\scripts\host.cmd  /  .\b.cmd host  /  cargo run -p bene-server
+```
+
+**Terminal 2 — CLI** com `.\b.cmd …` ou `.\target\release\bene.exe …`.
+
+| Forma | Uso |
+|-------|-----|
+| `.\b.cmd …` | Aponta para `target\release\` (ou `debug\`); `.\b.cmd host` ou `.\scripts\host.cmd` sobe o `bened` |
+| `.\scripts\b.ps1 …` | Igual a `b.cmd` |
+| `.\scripts\b!play.cmd nome da musica` | `play` sem aspas via build local |
+| `cargo run -p bene-server` / `cargo run -p bene-cli -- …` | Build de desenvolvimento |
+
+Para o fluxo do dia a dia, prefira o **instalador** e os comandos `bene` / `bened` acima.
 
 ---
 
