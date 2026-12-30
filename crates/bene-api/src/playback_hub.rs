@@ -1,7 +1,7 @@
 use bene_core::playback::PlaybackState;
+use chrono::Utc;
 use bene_party::{PartyError, Service};
 use bene_playback::stream::AudioPump;
-use chrono::Utc;
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -59,10 +59,14 @@ impl PlaybackHub {
             }
         }
         self.stop(code).await;
-        let Ok(pump) = AudioPump::spawn(&track.webpage_url) else {
+        let offset_secs = pb.elapsed_secs(Utc::now());
+        let Ok(pump) = AudioPump::spawn(&track.webpage_url, offset_secs) else {
             tracing::warn!(code, "playback.pump.spawn_failed");
             return;
         };
+        if offset_secs > 0 {
+            tracing::info!(code, offset_secs, "playback.pump.offset");
+        }
         let pump = Arc::new(pump);
 
         let elapsed = pb.elapsed_secs(Utc::now());
