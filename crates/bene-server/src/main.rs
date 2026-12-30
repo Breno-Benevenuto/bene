@@ -15,9 +15,8 @@ async fn main() {
     }
     tracing::info!(
         ytdlp = %tools::ytdlp().display(),
-        ffplay = %tools::ffplay().display(),
         tools_dir = %tools::tools_dir_display(),
-        "bene.tools.ready"
+        "bene.server.stream_only"
     );
     let addr: SocketAddr = std::env::var("BENE_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8787".into())

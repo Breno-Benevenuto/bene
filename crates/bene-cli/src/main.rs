@@ -1,5 +1,6 @@
 use anyhow::{bail, Context, Result};
 use bene_core::code;
+use bene_core::tools;
 use bene_core::id::new_session_id;
 use bene_core::playback::{PlaybackState, Track};
 use bene_core::session::{valid_nickname, valid_session};
@@ -21,9 +22,9 @@ struct Cli {
     /// Toca áudio neste PC (yt-dlp + player local).
     #[arg(long, global = true, env = "BENE_LOCAL_PLAYBACK")]
     local_playback: bool,
-    /// Escuta o stream HTTP do servidor neste PC (ffplay).
-    #[arg(long, global = true, env = "BENE_LISTEN")]
-    listen: bool,
+    /// Só API; não toca áudio neste PC (útil em scripts).
+    #[arg(long, global = true, env = "BENE_NO_LISTEN")]
+    no_listen: bool,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -83,7 +84,7 @@ struct FileConfig {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    let listen = cli.listen;
+    let no_listen = cli.no_listen;
     let local_playback = cli.local_playback;
     let mut cfg = load_config()?;
     if let Some(ref api) = cli.api {
@@ -183,8 +184,6 @@ async fn main() -> Result<()> {
                     print_now_playing(track);
                     if view.playback.paused {
                         println!("(pausado)");
-                    } else {
-                        print_server_notice();
                     }
                 }
             } else {
@@ -204,12 +203,10 @@ async fn main() -> Result<()> {
                     print_now_playing(track);
                     if local_playback {
                         println!("Tocando neste PC (--local-playback).");
-                    } else {
-                        print_server_notice();
                     }
                 }
             }
-            maybe_listen(client.clone(), &cfg, &code, listen, local_playback).await?;
+            maybe_play_audio(client.clone(), &cfg, &code, no_listen, local_playback).await?;
         }
         Cmd::Pause => {
             let view = control(&client, &cfg, "pause").await?;
@@ -219,10 +216,10 @@ async fn main() -> Result<()> {
             println!("Pausado na party.");
         }
         Cmd::Resume => {
-            control_and_sync(client.clone(), &cfg, "resume", listen, local_playback).await?
+            control_and_sync(client.clone(), &cfg, "resume", no_listen, local_playback).await?
         }
         Cmd::Skip => {
-            control_and_sync(client.clone(), &cfg, "skip", listen, local_playback).await?
+            control_and_sync(client.clone(), &cfg, "skip", no_listen, local_playback).await?
         }
         Cmd::Add { query } => {
             let code = active_party(&cfg)?;
@@ -268,7 +265,7 @@ async fn control_and_sync(
     client: Arc<ApiClient>,
     cfg: &FileConfig,
     action: &str,
-    listen: bool,
+    no_listen: bool,
     local_playback: bool,
 ) -> Result<()> {
     let view = control(&client, cfg, action).await?;
@@ -276,25 +273,33 @@ async fn control_and_sync(
         print_now_playing(track);
     }
     if view.playback.current.is_some() && !view.playback.paused {
-        print_server_notice();
         let code = active_party(cfg)?;
-        maybe_listen(client, cfg, &code, listen, local_playback).await?;
+        maybe_play_audio(client, cfg, &code, no_listen, local_playback).await?;
     } else {
         println!("Fila vazia / parado.");
     }
     Ok(())
 }
 
-async fn maybe_listen(
+/// Padrão: escuta o stream do servidor neste PC (Oracle + CLI remoto).
+async fn maybe_play_audio(
     client: Arc<ApiClient>,
     cfg: &FileConfig,
     code: &str,
-    listen: bool,
+    no_listen: bool,
     local_playback: bool,
 ) -> Result<()> {
+    if no_listen {
+        println!("(sem áudio local; omita --no-listen para ouvir)");
+        return Ok(());
+    }
     if local_playback {
         run_playback_loop(client, cfg, code.to_string(), true).await?;
-    } else if listen {
+    } else {
+        if let Err(msg) = tools::require_client_player() {
+            bail!("{msg}");
+        }
+        println!("Conectando ao stream do servidor…");
         run_playback_loop(client, cfg, code.to_string(), false).await?;
     }
     Ok(())
@@ -316,11 +321,6 @@ fn party_http_err(e: reqwest::Error, code: &str) -> anyhow::Error {
         );
     }
     e.into()
-}
-
-fn print_server_notice() {
-    println!("Áudio no servidor — controle com pause / resume / skip; status com `bene status`.");
-    println!("Neste PC: `--listen` (stream) ou `--local-playback` (player local).");
 }
 
 async fn run_playback_loop(
@@ -418,7 +418,7 @@ async fn run_server_stream_loop(
 
 fn play_stream_url(url: &str) -> Result<()> {
     use std::process::Command;
-    let status = Command::new("ffplay")
+    let status = Command::new(tools::ffplay())
         .args(["-nodisp", "-autoexit", "-loglevel", "quiet", url])
         .status()
         .context("ffplay (instale ffmpeg)")?;

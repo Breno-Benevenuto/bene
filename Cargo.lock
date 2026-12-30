@@ -176,6 +176,7 @@ dependencies = [
  "bene-playback",
  "bene-provider",
  "bene-store",
+ "chrono",
  "futures",
  "serde",
  "serde_json",
@@ -253,6 +254,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "bene-api",
+ "bene-core",
  "tokio",
  "tracing",
  "tracing-subscriber",
