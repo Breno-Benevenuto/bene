@@ -34,7 +34,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-tools.ps1
 cargo build --release -p bene-cli -p bene-server
 ```
 
-**Instalado:** [installer/windows/](installer/windows/) (`bene-setup.exe`). Feche e abra o terminal após instalar (PATH + `BENE_HOME`).
+**Instalado (por plataforma):** **Windows** — [installer/windows/](installer/windows/) (`bene-setup.exe`, Inno Setup). **Linux** — [installer/linux/](installer/linux/) (tarball `bene-linux-*`, `./install.sh` → `~/.local/share/Bene`, links em `~/.local/bin`). **macOS** — [installer/macos/](installer/macos/) (tarball `bene-macos-*`, mesma semântica). Em todos: `.tools/` com yt-dlp/ffmpeg vem do build (`scripts/setup-tools.*`), não do git; feche e abra o terminal após instalar (PATH + `BENE_HOME` / `BENE_TOOLS_DIR`; Unix também oferece `b!play` no bash/zsh). Desinstalação: ver README de cada pasta.
 
 ### A) Mesmo PC — dois terminais
 

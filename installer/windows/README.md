@@ -70,7 +70,7 @@ Use **Adicionar ou remover programas → Bene** ou execute `unins000.exe` na pas
 
 ## Limitações / futuro
 
-- **macOS / Linux:** instaladores ainda não inclusos; use `cargo run` ou binários manuais + `scripts/setup-tools.sh`.
+- **macOS / Linux:** [installer/macos/README.md](../macos/README.md) e [installer/linux/README.md](../linux/README.md) (tarball + `install.sh`).
 - **Atualização:** rode um novo `bene-setup.exe` por cima (config preservado). Desinstalar só se quiser limpar `%AppData%\bene\`.
 - **yt-dlp/ffmpeg:** versões fixadas no momento do build do instalador; para versões mais novas, recompile o instalador.
 
