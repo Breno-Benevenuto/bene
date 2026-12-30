@@ -106,9 +106,12 @@ Use o IP LAN impresso no `create`, não `127.0.0.1`, no segundo perfil.
 
 | Flag | Efeito |
 |------|--------|
-| (padrão) | Stream do servidor + ffplay aqui |
+| (padrão) | Stream do servidor + **ffplay em segundo plano** (o prompt volta na hora) |
 | `--no-listen` | Só API |
+| `--foreground` / `--wait` | Mantém o terminal bloqueado no loop de áudio (debug) |
 | `--local-playback` | Player local, sem stream |
+
+Depois de `play` ou `resume`, o CLI sobe um processo `listen-daemon` (PID em `listen.pid` no config do bene). `pause`, `skip` ou nova faixa encerram o daemon anterior; `resume`/`skip` com faixa ativa sobem outro.
 
 ## Uso rápido (Windows)
 
@@ -128,6 +131,8 @@ Na raiz do repo, sem `cargo run`:
 ```
 
 O `b.cmd` usa `target\release\bene.exe` se existir; senão `target\debug\bene.exe`. O mesmo vale para o servidor (`.\b.cmd host` → `bened.exe`).
+
+`play` devolve o prompt na hora; o áudio segue em segundo plano até `pause` ou término da faixa.
 
 **Servidor (áudio na máquina):**
 
