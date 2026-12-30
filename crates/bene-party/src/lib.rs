@@ -58,7 +58,8 @@ impl Service {
         Utc::now()
     }
 
-    pub async fn gate(&self, session_id: &str) -> Result<(), PartyError> {
+    /// Mutações (control, play, join, …): cota mensal + rate de escrita.
+    pub async fn gate_write(&self, session_id: &str) -> Result<(), PartyError> {
         if !valid_session(session_id) {
             return Err(PartyError::Invalid);
         }
@@ -81,9 +82,24 @@ impl Service {
         Ok(())
     }
 
+    /// Leituras (`GET` party): bucket separado — `listen-daemon` faz poll frequente.
+    pub async fn gate_read(&self, session_id: &str) -> Result<(), PartyError> {
+        if !valid_session(session_id) {
+            return Err(PartyError::Invalid);
+        }
+        let now = Self::now();
+        let lim = self.limits();
+        let key = format!("{session_id}:read");
+        self.store
+            .allow_rate(&key, now, lim.rate_per_minute_reads)
+            .await
+            .map_err(map_store)?;
+        Ok(())
+    }
+
     pub async fn create(&self, session_id: &str, nickname: &str) -> Result<View, PartyError> {
         let nickname = self.clean_nickname(nickname)?;
-        self.gate(session_id).await?;
+        self.gate_write(session_id).await?;
         let now = Self::now();
         let day_start = now.date_naive().and_hms_opt(0, 0, 0).unwrap().and_utc();
         let lim = self.limits();
@@ -134,7 +150,7 @@ impl Service {
             return Err(PartyError::Invalid);
         }
         let nickname = self.clean_nickname(nickname)?;
-        self.gate(session_id).await?;
+        self.gate_write(session_id).await?;
         let now = Self::now();
         let member = Member {
             party_code: code.clone(),
@@ -159,7 +175,7 @@ impl Service {
         if !code::valid_code(&code) {
             return Err(PartyError::Invalid);
         }
-        self.gate(session_id).await?;
+        self.gate_write(session_id).await?;
         let out = self.store.leave(&code, session_id).await.map_err(map_store)?;
         info!(code = %code, closed = out.closed, "party.left");
         Ok(out)
@@ -170,7 +186,7 @@ impl Service {
         if !code::valid_code(&code) {
             return Err(PartyError::Invalid);
         }
-        self.gate(session_id).await?;
+        self.gate_read(session_id).await?;
         self.view(&code, session_id).await
     }
 
@@ -207,7 +223,7 @@ impl Service {
         if !code::valid_code(&code) {
             return Err(PartyError::Invalid);
         }
-        self.gate(session_id).await?;
+        self.gate_write(session_id).await?;
         let view = self.view(&code, session_id).await?;
         let added_by = view
             .members
@@ -235,7 +251,7 @@ impl Service {
         if !code::valid_code(&code) {
             return Err(PartyError::Invalid);
         }
-        self.gate(session_id).await?;
+        self.gate_write(session_id).await?;
         let view = self.view(&code, session_id).await?;
         if !view.you_are_host {
             return Err(PartyError::Forbidden);
@@ -260,7 +276,7 @@ impl Service {
         if !code::valid_code(&code) || !valid_action(action) {
             return Err(PartyError::Invalid);
         }
-        self.gate(session_id).await?;
+        self.gate_write(session_id).await?;
         let view = self.view(&code, session_id).await?;
         if !view.you_are_host {
             return Err(PartyError::Forbidden);
@@ -302,7 +318,7 @@ impl Service {
         if !code::valid_code(&code) || conn_id.is_empty() {
             return Err(PartyError::Invalid);
         }
-        self.gate(session_id).await?;
+        self.gate_write(session_id).await?;
         let view = self.view(&code, session_id).await?;
         let lim = self.limits();
         self.store
@@ -429,6 +445,31 @@ mod tests {
             "q2"
         );
         assert!(view.playback.queue.is_empty());
+    }
+
+    /// `listen-daemon` faz GET a cada ~2s; antes disso consumia o bucket de escrita e gerava 429 em `pause`.
+    #[tokio::test]
+    async fn read_polling_does_not_block_pause() {
+        let store = Arc::new(MemoryStore::new()) as Arc<dyn Store>;
+        let svc = Service {
+            store,
+            limits: Set {
+                rate_per_minute: 15,
+                rate_per_minute_reads: 200,
+                ..Set::default_limits()
+            },
+        };
+        let host = "aaaaaaaaaaaaaaaa";
+        let v = svc.create(host, "Host").await.unwrap();
+        svc.start_track(&v.code, host, track("live"))
+            .await
+            .unwrap();
+        for _ in 0..35 {
+            let view = svc.get(&v.code, host).await.unwrap();
+            assert!(view.playback.current.is_some());
+        }
+        let view = svc.control(&v.code, host, "pause").await.unwrap();
+        assert!(view.playback.paused);
     }
 
     #[tokio::test]

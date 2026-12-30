@@ -58,7 +58,8 @@ pub trait Store: Send + Sync {
         now: DateTime<Utc>,
     ) -> Result<(Party, Vec<Member>), StoreError>;
 
-    async fn allow_rate(&self, session_id: &str, now: DateTime<Utc>, max: usize)
+    /// `rate_key` identifies the bucket (ex.: session id ou `{session}:read`).
+    async fn allow_rate(&self, rate_key: &str, now: DateTime<Utc>, max: usize)
         -> Result<(), StoreError>;
 
     async fn consume_monthly(

@@ -46,6 +46,7 @@ pub fn write_pid_file(path: &Path, pid: u32) -> Result<()> {
 pub fn stop_listen_daemon() -> Result<()> {
     if let Some(pid) = read_listen_pid()? {
         kill_process(pid);
+        wait_process_exit(pid, 40);
     }
     clear_listen_pid_file()?;
     Ok(())
@@ -66,6 +67,40 @@ pub fn clear_listen_pid_if_current() -> Result<()> {
         let _ = fs::remove_file(path);
     }
     Ok(())
+}
+
+pub fn process_running(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        let mut cmd = Command::new("kill");
+        process::hide_console(&mut cmd);
+        cmd.args(["-0", &pid.to_string()])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+    #[cfg(windows)]
+    {
+        let mut cmd = Command::new("tasklist");
+        process::hide_console(&mut cmd);
+        cmd.args(["/FI", &format!("PID eq {pid}"), "/NH"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        match cmd.output() {
+            Ok(out) => {
+                let text = String::from_utf8_lossy(&out.stdout);
+                text.contains(&pid.to_string()) && !text.contains("No tasks")
+            }
+            Err(_) => false,
+        }
+    }
 }
 
 pub fn kill_process(pid: u32) {
@@ -93,7 +128,23 @@ pub fn kill_process(pid: u32) {
     }
 }
 
-/// Sobe `bene listen-daemon` destacado e grava o PID.
+fn wait_process_exit(pid: u32, attempts: u32) {
+    for _ in 0..attempts {
+        if !process_running(pid) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// `true` se o PID gravado em `listen.pid` ainda está em execução.
+pub fn listen_daemon_running() -> Result<bool> {
+    Ok(read_listen_pid()?
+        .map(process_running)
+        .unwrap_or(false))
+}
+
+/// Sobe `bene listen-daemon` destacado e grava o PID (encerra instância anterior).
 pub fn spawn_listen_daemon(local_playback: bool, api: Option<&str>) -> Result<u32> {
     stop_listen_daemon()?;
     let exe = std::env::current_exe().context("current_exe")?;
@@ -141,6 +192,11 @@ fn apply_detached_flags(cmd: &mut Command) {
 mod tests {
     use super::*;
     use std::env;
+
+    #[test]
+    fn current_process_is_running() {
+        assert!(process_running(std::process::id()));
+    }
 
     #[test]
     fn pid_roundtrip_tmpdir() {
