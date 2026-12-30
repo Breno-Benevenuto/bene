@@ -92,10 +92,22 @@ begin
   Result := WizardIsTaskSelected('repairmode');
 end;
 
+function BeneIsUpgrade: Boolean;
+var
+  UninstallKey: string;
+begin
+  { PrivilegesRequired=lowest => HKCU; inclui HKLM para installs antigos com elevação. }
+  UninstallKey :=
+    'Software\Microsoft\Windows\CurrentVersion\Uninstall\{#SetupSetting("AppId")}_is1';
+  Result :=
+    RegKeyExists(HKEY_CURRENT_USER, UninstallKey) or
+    RegKeyExists(HKEY_LOCAL_MACHINE, UninstallKey);
+end;
+
 function InitializeSetup(): Boolean;
 begin
   Result := True;
-  if IsUpgrade() then
+  if BeneIsUpgrade then
     SuppressibleMsgBox(
       'Atualização do Bene: binários e ferramentas em ' + #13#10 +
       ExpandConstant('{app}') + ' serão atualizados.' + #13#10 + #13#10 +
