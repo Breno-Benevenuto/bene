@@ -1,0 +1,64 @@
+# Instalador Windows (Bene)
+
+Instalador **per-user** (`%LocalAppData%\Programs\Bene`) com Inno Setup 6. Não exige administrador.
+
+## O que o instalador faz
+
+1. Copia `bene.exe` (CLI) e `bened.exe` (servidor).
+2. Inclui `.tools\` com **yt-dlp** e **ffmpeg/ffplay** (baixados na **máquina de build** pelo mesmo fluxo de `scripts/setup-tools.ps1`).
+3. Registra o app em **Adicionar ou remover programas** e cria `unins000.exe` na pasta de instalação.
+4. Ajusta o **PATH do usuário** (`HKCU\Environment`): pasta de instalação + `.tools\ffmpeg\bin`.
+5. Define **`BENE_TOOLS_DIR`** apontando para `{app}\.tools`.
+6. Atalhos opcionais no Menu Iniciar (e ícone na área de trabalho para o servidor, se marcado).
+
+## Como compilar o `bene-setup.exe`
+
+**Requisitos na máquina de build (Windows 10/11):**
+
+- [Rust](https://rustup.rs/) (stable, target MSVC)
+- [Inno Setup 6](https://jrsoftware.org/isdl.php) (ISCC no PATH ou instalação padrão)
+
+Na raiz do repositório:
+
+```powershell
+.\scripts\build-installer.ps1
+```
+
+Saída: `installer\windows\out\bene-setup.exe`
+
+Se o Inno não estiver instalado, o script ainda monta `installer\windows\staging\` e sai com código `2`.
+
+### Assinatura de código
+
+Este repositório **não** assina o executável. Windows SmartScreen pode avisar em downloads não assinados. Para distribuição pública, use um certificado Authenticode e assine `bene-setup.exe` (e opcionalmente os binários Rust) após o build.
+
+## Desinstalação
+
+Use **Adicionar ou remover programas → Bene** ou execute `unins000.exe` na pasta de instalação.
+
+**Remove:**
+
+- Pasta de instalação (`bene.exe`, `bened.exe`, `.tools\`, atalhos criados pelo instalador).
+- Entradas de PATH adicionadas pelo instalador.
+- Variável de usuário `BENE_TOOLS_DIR` (se definida pelo instalador).
+- `%AppData%\bene\` (inclui `config.json` do CLI).
+
+**Não remove:** músicas, downloads ou outros arquivos do usuário fora dessas pastas.
+
+## Snippet `b!` (opcional)
+
+Após instalar, veja `docs\profile-snippet-b.txt` na pasta de instalação para um alias PowerShell `b!` → `bene`.
+
+## Limitações / futuro
+
+- **macOS / Linux:** instaladores ainda não inclusos; use `cargo run` ou binários manuais + `scripts/setup-tools.sh`.
+- **Atualização:** rode um novo `bene-setup.exe` por cima ou desinstale e reinstale.
+- **yt-dlp/ffmpeg:** versões fixadas no momento do build do instalador; para versões mais novas, recompile o instalador.
+
+## Layout
+
+| Caminho | Descrição |
+|---------|-----------|
+| `bene-setup.iss` | Script Inno Setup (fonte versionada) |
+| `staging/` | Artefatos locais do build (gitignored) |
+| `out/` | `bene-setup.exe` gerado (gitignored) |

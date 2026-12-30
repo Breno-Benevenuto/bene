@@ -1,0 +1,7 @@
+# Snippet opcional para o perfil do PowerShell (atalho `b!` → bene)
+# Copie para $PROFILE ou importe: . "$env:LOCALAPPDATA\Programs\Bene\docs\profile-snippet-b.txt"
+
+function b! {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Args)
+    & bene @Args
+}

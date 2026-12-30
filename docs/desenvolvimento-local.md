@@ -2,6 +2,17 @@
 
 O **`bene-server`** concentra **yt-dlp**, **playback** (ffplay nos alto-falantes da máquina onde o servidor roda) e o estado da party. O **`bene`** CLI envia só HTTP — controle remoto.
 
+## Instalação Windows (usuário final)
+
+Para quem **não** desenvolve com Rust: use o instalador gerado a partir de `installer/windows/` (veja [installer/windows/README.md](../installer/windows/README.md)).
+
+- Baixe ou compile `bene-setup.exe` (`.\scripts\build-installer.ps1` no Windows).
+- Instala em `%LocalAppData%\Programs\Bene` (sem pedir administrador).
+- Inclui `bene`, `bened` e `.tools\` (yt-dlp + ffmpeg) no PATH do usuário.
+- Desinstalar remove binários, `.tools`, PATH, `BENE_TOOLS_DIR` e `%AppData%\bene\` (config do CLI), **sem** apagar músicas do usuário.
+
+Depois de instalar: `bened` em um terminal, `bene create` em outro. Snippet opcional `b!` em `docs/profile-snippet-b.txt` (copiado para a pasta de instalação).
+
 ## Ferramentas no servidor (autocontido)
 
 O binário Rust **não** inclui yt-dlp/ffmpeg dentro do `.exe`. Para deploy na nuvem, use a pasta **`.tools/`** na mesma raiz de onde você inicia o servidor:
