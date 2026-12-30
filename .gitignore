@@ -6,6 +6,10 @@
 /dist/
 installer/windows/staging/
 installer/windows/out/
+installer/linux/staging/
+installer/linux/out/
+installer/macos/staging/
+installer/macos/out/
 
 # Local tool installs (e.g. Zig portable)
 .tools/

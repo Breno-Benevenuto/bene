@@ -63,13 +63,21 @@ fn stream_url_cache() -> &'static Mutex<HashMap<String, String>> {
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-async fn pump_ytdlp_stdout(url: &str, tx: broadcast::Sender<Vec<u8>>) -> anyhow::Result<()> {
-    let mut child = TokioCommand::new(tools::ytdlp());
+fn hide_tokio_tool_console(cmd: &mut TokioCommand) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
-        child.creation_flags(process::tool_creation_flags());
+        cmd.creation_flags(process::tool_creation_flags());
     }
+    #[cfg(not(windows))]
+    {
+        let _ = cmd;
+    }
+}
+
+async fn pump_ytdlp_stdout(url: &str, tx: broadcast::Sender<Vec<u8>>) -> anyhow::Result<()> {
+    let mut child = TokioCommand::new(tools::ytdlp());
+    hide_tokio_tool_console(&mut child);
     let mut child = child
         .args([
             "-f",
@@ -144,11 +152,7 @@ async fn pump_ffmpeg_from_offset(
 ) -> anyhow::Result<()> {
     let offset = start_offset_secs.to_string();
     let mut cmd = TokioCommand::new(tools::ffmpeg());
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(process::tool_creation_flags());
-    }
+    hide_tokio_tool_console(&mut cmd);
     let mut child = cmd
         .args([
             "-nostdin",

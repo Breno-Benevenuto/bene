@@ -31,6 +31,8 @@ Se o host sair da party, outro membro vira host automaticamente.
 2. **Feche e abra o terminal** para carregar o PATH.
 3. (Opcional) Na instalação, marque o snippet do profile para **`b!`** / **`b!play`** no PowerShell — ou use [docs/profile-snippet-b.txt](docs/profile-snippet-b.txt).
 
+**Instaladores (por plataforma):** **Windows** — [installer/windows/](installer/windows/) (`bene-setup.exe`). **Linux** — [installer/linux/](installer/linux/) (tarball `bene-linux-*`, `./install.sh` → `~/.local/share/Bene`, links em `~/.local/bin`). **macOS** — [installer/macos/](installer/macos/) (tarball `bene-macos-*`, mesma semântica). Em todos: `.tools/` com yt-dlp/ffmpeg vem do build (`scripts/setup-tools.*`), não do git; feche e abra o terminal após instalar (PATH + `BENE_HOME` / `BENE_TOOLS_DIR`; Unix também oferece `b!play` no bash/zsh). Desinstalação: ver README de cada pasta.
+
 Desenvolvimento a partir do clone: ver [Desenvolvimento no repo](#desenvolvimento-no-repo).
 
 ### A) Mesmo PC — dois terminais
