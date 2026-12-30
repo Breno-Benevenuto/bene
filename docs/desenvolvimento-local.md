@@ -1,68 +1,103 @@
-# Desenvolvimento local (v2)
+# Desenvolvimento local e Oracle (v2)
 
-O **`bene-server`** concentra **yt-dlp**, **playback** (ffplay nos alto-falantes da máquina onde o servidor roda) e o estado da party. O **`bene`** CLI envia só HTTP — controle remoto.
+## Modelo
 
-## Ferramentas no servidor (autocontido)
+| Onde | Papel |
+|------|--------|
+| **Servidor** (`bene-server`, ex. Oracle ou PC do host) | Party, yt-dlp, **stream HTTP**, encoder com **ffmpeg** no `resume` |
+| **CLI** (outro PC) | Comandos + **ffplay** no stream (padrão) |
 
-O binário Rust **não** inclui yt-dlp/ffmpeg dentro do `.exe`. Para deploy na nuvem, use a pasta **`.tools/`** na mesma raiz de onde você inicia o servidor:
+## Ferramentas
+
+**VM / servidor:** **yt-dlp** + **ffmpeg** (`.tools/` ou PATH). O `ffmpeg` reinicia o áudio na posição correta após `pause` do host. Na máquina que roda o servidor no modo dev, **ffplay** toca nos alto-falantes locais do host.
+
+**PC do CLI:** **ffplay** (ffmpeg) para ouvir. Sem isso, use `--local-playback` (yt-dlp local).
 
 ```powershell
-# Windows (na raiz do repo)
-.\scripts\setup-tools.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-tools.ps1
+# ou
+.\scripts\setup-tools.cmd
 ```
 
 ```bash
-# Linux (Oracle, etc.)
-chmod +x scripts/setup-tools.sh
-./scripts/setup-tools.sh
+chmod +x scripts/setup-tools.sh && ./scripts/setup-tools.sh
 ```
 
-Ordem de busca: `BENE_YTDLP` / `BENE_FFPLAY` → `.tools/` (ou `BENE_TOOLS_DIR`) → `PATH`.
+Ordem de busca: `BENE_YTDLP` / `BENE_FFMPEG` / `BENE_FFPLAY` → `.tools/` → `PATH`.
 
-O `bene-server` **não sobe** se yt-dlp ou ffplay não forem encontrados.
+## Endereço do servidor
 
-## Pré-requisitos (na máquina do servidor)
+| Variável | Efeito |
+|----------|--------|
+| (padrão) | `127.0.0.1:8787` — só esta máquina |
+| `BENE_LAN=1` | `0.0.0.0:8787` — festa VPN/LAN |
+| `BENE_ADDR=host:porta` | sobrescreve ambos |
 
-- Rust (workspace na raiz) **ou** só o `bened.exe` de release + `.tools/`
+Reiniciar o servidor apaga parties em memória → `bene create` de novo.
 
-O PC que só usa o CLI para comandar **não** precisa de yt-dlp, salvo se usar `--local-playback` ou `--listen`.
+## Teste (dois terminais no mesmo PC)
 
-## Terminais
+**A — servidor**
 
-**A — servidor (áudio sai aqui)**
-
-```bash
+```powershell
 cargo run -p bene-server
 ```
 
-Padrão: `http://127.0.0.1:8787`, store em memória.
+**B — cliente**
 
-**Importante:** se você **reiniciar o `bene-server`**, as parties somem. Rode `bene create` ou `bene join` de novo (o código antigo no `config.json` vira 404).
-
-**B — controle (qualquer máquina)**
-
-```bash
-cargo run -p bene-cli -- create MeuNick
-cargo run -p bene-cli -- play "nome da música"
-cargo run -p bene-cli -- pause
-cargo run -p bene-cli -- resume
-cargo run -p bene-cli -- skip
+```powershell
+cargo run -p bene-cli -- create Breno
+cargo run -p bene-cli -- play "musica"
 ```
 
-Convidado:
+O B abre o stream e toca **neste PC** (comportamento igual a CLI remoto apontando para Oracle).
+
+API remota: `"apiBaseUrl": "http://IP:8787"` em `%APPDATA%\bene\config.json` (Windows) ou equivalente.
+
+## Festa em dois PCs (VPN / LAN, sem cloud)
+
+PC **X** hospeda servidor; PC **T** usa só o CLI na mesma rede privada (Wi‑Fi ou VPN — **Tailscale** com IPs `100.x` é sugerido no `bene create`).
+
+**Segurança:** não abra porta na internet. O limite é VPN/LAN + código da party. O stream exige `sessionId` de membro (`GET …/stream?session=…`).
+
+### PC X (host)
 
 ```bash
-cargo run -p bene-cli -- join CODIGO Convidado
-cargo run -p bene-cli -- status
+BENE_LAN=1 cargo run -p bene-server
+cargo run -p bene-cli -- create Host
+# Saída inclui: bene join CODIGO --api http://100.x.x.x:8787
+cargo run -p bene-cli -- host   # guia completo
 ```
 
-## Ouvir em outro PC (opcional)
+### PC T (convidado)
+
+```bash
+cargo run -p bene-cli -- join CODIGO Amigo --api http://<IP-do-host>:8787
+```
+
+Config separado (mesmo PC, dois perfis): `--config-dir /tmp/bene-guest`.
+
+### Pause / resume sincronizado
+
+O host pausa no segundo **X** → estado grava `paused_position_secs`. No `resume`, o servidor reinicia o encoder a partir de **X**; clientes com stream ativo reconectam e ouvem dali (não do início da faixa).
+
+### Simular dois PCs em uma máquina
+
+```bash
+BENE_LAN=1 cargo run -p bene-server
+cargo run -p bene-cli -- create Host
+cargo run -p bene-cli --config-dir /tmp/bene-guest -- join CODIGO Guest --api http://<IP-LAN>:8787
+```
+
+Use o IP LAN impresso no `create`, não `127.0.0.1`, no segundo perfil.
+
+## Flags CLI
 
 | Flag | Efeito |
 |------|--------|
-| (padrão) | Só API; som no host do servidor |
-| `--listen` | Este PC também escuta o stream HTTP (`ffplay`) |
-| `--local-playback` | yt-dlp + player neste PC (legado) |
+| (padrão) | Stream do servidor + ffplay aqui |
+| `--no-listen` | Só API |
+| `--local-playback` | Player local, sem stream |
 
 ## Uso rápido (Windows)
 
@@ -81,7 +116,7 @@ Na raiz do repo, sem `cargo run`:
 .\b.cmd pause
 ```
 
-O `b.cmd` usa `target\release\bene.exe` se existir; senão `target\debug\bene.exe`. O mesmo vale para o servidor.
+O `b.cmd` usa `target\release\bene.exe` se existir; senão `target\debug\bene.exe`. O mesmo vale para o servidor (`.\b.cmd host` → `bened.exe`).
 
 **Servidor (áudio na máquina):**
 
@@ -89,14 +124,14 @@ O `b.cmd` usa `target\release\bene.exe` se existir; senão `target\debug\bene.ex
 .\b.cmd host
 ```
 
-Para aceitar conexões na LAN (amigos apontam `--api http://SEU_IP:8787`), na **mesma janela** antes de subir o host:
+Para festa VPN/LAN (amigos usam `--api http://SEU_IP:8787`), na **mesma janela**:
 
 ```powershell
 $env:BENE_LAN = "1"
 .\b.cmd host
 ```
 
-Com `BENE_LAN=1`, o launcher define `BENE_ADDR=0.0.0.0:8787` se você ainda não tiver `BENE_ADDR`. Ou defina à mão: `$env:BENE_ADDR = "0.0.0.0:8787"`.
+Com `BENE_LAN=1`, o launcher define `BENE_ADDR=0.0.0.0:8787` se você ainda não tiver `BENE_ADDR` (alinha à tabela **Endereço do servidor** acima).
 
 **PowerShell (menos digitação):** no perfil ou na sessão:
 
@@ -106,9 +141,8 @@ function b! { & "$PWD\b.cmd" @args }
 
 Depois: `b! play foo`, `b! host`, etc. Alternativa: `.\scripts\b.ps1 play foo`.
 
-## API
+## API (resumo)
 
-- `POST /v1/parties/:code/play` com `{ "query": "texto ou url" }` — servidor resolve e toca
-- `POST /v1/parties/:code/queue` com `{ "query": "..." }`
-- `POST /v1/resolve` com `{ "query": "..." }` — só metadados (busca)
-- `GET /v1/parties/:code/stream?session=…` — stream bruto (para `--listen` ou app web futuro)
+- `POST /v1/parties/:code/play` — `{ "query": "..." }`
+- `POST /v1/parties/:code/control/pause|resume|…`
+- `GET /v1/parties/:code/stream?session=…` — áudio (membro da party)

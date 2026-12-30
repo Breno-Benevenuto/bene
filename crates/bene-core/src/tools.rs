@@ -51,6 +51,10 @@ pub fn ffplay() -> PathBuf {
     resolve_executable("ffplay", "BENE_FFPLAY")
 }
 
+pub fn ffmpeg() -> PathBuf {
+    resolve_executable("ffmpeg", "BENE_FFMPEG")
+}
+
 pub fn executable_available(path: &Path) -> bool {
     if path.components().count() > 1 || path.is_absolute() {
         return path.is_file();
@@ -68,24 +72,38 @@ pub fn executable_available(path: &Path) -> bool {
             .unwrap_or(false)
 }
 
-/// Falha rápido no `bene-server` se ferramentas obrigatórias não existirem.
+/// Oracle / nuvem: só **yt-dlp** no servidor (stream HTTP). ffplay fica no PC do CLI.
 pub fn require_server_playback_tools() -> Result<(), String> {
     let ytdlp = ytdlp();
-    let ffplay = ffplay();
-    let mut missing = Vec::new();
     if !executable_available(&ytdlp) {
-        missing.push(format!("yt-dlp (tentado: {})", ytdlp.display()));
+        return Err(format!(
+            "yt-dlp ausente no servidor (tentado: {}).\n\n\
+             Instale no PATH ou rode scripts/setup-tools.ps1 (Windows) / scripts/setup-tools.sh (Linux)\n\
+             ou defina BENE_TOOLS_DIR / BENE_YTDLP.\n\
+             O player (ffplay) é no computador que roda o CLI, não na VM.",
+            ytdlp.display()
+        ));
     }
-    if !executable_available(&ffplay) {
-        missing.push(format!("ffplay/ffmpeg (tentado: {})", ffplay.display()));
+    let ffmpeg = ffmpeg();
+    if !executable_available(&ffmpeg) {
+        return Err(format!(
+            "ffmpeg ausente no servidor (tentado: {}; necessário para resume com posição).\n\
+             Instale ffmpeg no PATH ou via setup-tools.",
+            ffmpeg.display()
+        ));
     }
-    if missing.is_empty() {
+    Ok(())
+}
+
+/// Cliente remoto que escuta o stream precisa de ffplay (ou `--local-playback`).
+pub fn require_client_player() -> Result<(), String> {
+    let ffplay = ffplay();
+    if executable_available(&ffplay) {
         return Ok(());
     }
     Err(format!(
-        "Ferramentas de áudio ausentes:\n  - {}\n\n\
-         Instale no PATH ou rode scripts/setup-tools.ps1 (Windows) / scripts/setup-tools.sh (Linux)\n\
-         ou defina BENE_TOOLS_DIR apontando para a pasta com os binários.",
-        missing.join("\n  - ")
+        "ffplay ausente neste PC (tentado: {}).\n\
+         Rode setup-tools no cliente, instale ffmpeg, ou use --local-playback.",
+        ffplay.display()
     ))
 }
