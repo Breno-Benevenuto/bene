@@ -1,79 +1,195 @@
 # BENE
 
-CLI multiplataforma para parties musicais: convite por código, fila coletiva e **um stream** sincronizado (servidor resolve e envia áudio; cliente fino).
+CLI para **parties musicais**: código de convite, fila coletiva e **um stream** no `bene-server` (yt-dlp + ffmpeg no PC do host). O `bene` nos outros PCs só manda HTTP e, se quiser, escuta o áudio.
 
-**Stack:** Rust (workspace Cargo). **Hoje:** `bene-server` na LAN/VPN (sem cloud no caminho quente). **Futuro:** Oracle + Supabase — ver [arquitetura](docs/arquitetura.md). Stack AWS foi removido do repositório.
+**Hoje:** festa na **LAN/VPN** (`BENE_LAN`), sem cloud no caminho quente. **Futuro:** Oracle + Supabase — [arquitetura](docs/arquitetura.md). Detalhes de rede, pause/resume e instalador: [desenvolvimento-local.md](docs/desenvolvimento-local.md). Uso seguro em PC alheio: [seguranca.md](docs/seguranca.md).
 
-Documentação: [especificacao](docs/especificacao.md) · [arquitetura](docs/arquitetura.md) · [desenvolvimento local](docs/desenvolvimento-local.md) · [segurança](docs/seguranca.md)
+---
 
-## Quick start (Windows)
+## Papéis: host vs convidado
 
-**Dev (Rust na máquina):**
+| | **Host** | **Convidado** |
+|---|----------|---------------|
+| Onde roda o **servidor** (`bened` / `bene-server`) | **Sim** — no PC que centraliza a party | Não (só CLI apontando `--api` para o host) |
+| **Criar** party | `create` | — |
+| **Entrar** | Pode | `join CÓDIGO` |
+| **Pedir música agora** (`play …`) | Sim | Não |
+| **Pausar / retomar / pular** | Sim | Não |
+| **Enfileirar** (`add …`) | Sim | Sim |
+| **Ver** fila, status, membros | Sim | Sim |
+| **Ouvir** neste PC | Padrão: `listen-daemon` (ffplay) | Idem, ou `--no-listen` (só controle, ideal em PC de outra pessoa) |
+
+Se o host sair da party, outro membro vira host automaticamente.
+
+---
+
+## Teste local (copiar e colar)
+
+### Pré-requisito (uma vez)
+
+**Dev (repo):**
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-tools.ps1
 cargo build --release -p bene-cli -p bene-server
-$env:BENE_LAN = "1"   # opcional: festa na VPN/LAN
-.\b.cmd host          # terminal A — servidor
-.\b.cmd create Breno  # terminal B
-.\b.cmd play nome da musica   # sem aspas; prompt volta (listen em segundo plano)
 ```
 
-**Usuário final:** instalador em [installer/windows/](installer/windows/) (`bene-setup.exe` via `scripts\build-installer.ps1`). O assistente pode marcar **atalhos b! / b!play no perfil do PowerShell** (idempotente) e define `BENE_HOME` / `BENE_TOOLS_DIR`. Depois: `bened` + `bene create` como acima.
+**Instalado:** [installer/windows/](installer/windows/) (`bene-setup.exe`). Feche e abra o terminal após instalar (PATH + `BENE_HOME`).
 
-**Menos digitação (PowerShell):** após instalar, abra um terminal novo e use `b!play nome da musica`; ou copie [docs/profile-snippet-b.txt](docs/profile-snippet-b.txt), ou:
+### A) Mesmo PC — dois terminais
+
+**Terminal 1 — servidor (deixe aberto):**
 
 ```powershell
-.\scripts\b.ps1 play nome da musica
-.\scripts\b!play.cmd nome da musica
+cd C:\caminho\para\bene
+.\b.cmd host
+# ou: cargo run -p bene-server
 ```
 
-Com o snippet: `b!play nome da musica` (sem espaço após `b!`).
+**Terminal 2 — host da party:**
 
-## Dois terminais (teste rápido)
+```powershell
+cd C:\caminho\para\bene
+.\b.cmd config nickname Breno
+.\b.cmd create Breno
+.\b.cmd play nome da musica
+.\b.cmd pause
+.\b.cmd resume
+.\b.cmd skip
+.\b.cmd add outra musica na fila
+.\b.cmd queue
+.\b.cmd status
+```
 
-| Terminal A | Terminal B |
-|------------|------------|
-| `.\b.cmd host` ou `cargo run -p bene-server` | `.\b.cmd create Nick` |
-| | `.\b.cmd play artista musica` |
-| | `.\b.cmd pause` / `resume` / `skip` |
+O áudio toca neste PC em segundo plano; o prompt volta após `play` / `resume`. Reiniciar o servidor **apaga** a party → rode `create` de novo.
 
-`play` e `resume` sobem um **`listen-daemon`** (ffplay sem bloquear o CMD). `pause` / `skip` encerram o daemon anterior. Debug: `--foreground` mantém o loop no terminal.
+### B) Dois PCs na LAN ou VPN (ex.: Tailscale)
 
-## Rede (VPN / LAN)
+**PC do host (quem toca / quem sobe o servidor):**
+
+```powershell
+$env:BENE_LAN = "1"
+.\b.cmd host
+# outro terminal no mesmo PC:
+.\b.cmd create Host
+.\b.cmd host
+# (comando host imprime: bene join CODIGO --api http://SEU_IP:8787)
+```
+
+**PC do convidado:**
+
+```powershell
+bene join ABCDE Amigo --api http://100.x.x.x:8787
+bene add musica para a fila
+bene queue
+bene status
+```
+
+Em PC **de outra pessoa**, use só controle (sem baixar stream local):
+
+```powershell
+bene --no-listen add sugestao de musica
+bene --no-listen status
+```
+
+**Dois perfis no mesmo Windows** (simular convidado):
+
+```powershell
+bene --config-dir C:\temp\bene-guest join CODIGO Guest --api http://192.168.0.10:8787
+```
+
+---
+
+## Atalhos Windows
+
+| Forma | Uso |
+|-------|-----|
+| `bene …` / `bened` | Após build ou instalador (PATH) |
+| `.\b.cmd …` | Na raiz do repo; `b.cmd host` sobe o servidor |
+| `.\scripts\b.ps1 …` | Encaminha para `b.cmd` |
+| `.\scripts\b!play.cmd nome da musica` | `play` sem aspas |
+| `b!play nome da musica` | Com snippet do instalador ou [profile-snippet-b.txt](docs/profile-snippet-b.txt) |
+
+Instalador: tarefa opcional **b! / b!play no PowerShell** (idempotente). Variáveis: `BENE_HOME`, `BENE_TOOLS_DIR`.
+
+---
+
+## Comandos (`bene`)
+
+Substitua `bene` por `.\b.cmd` no repo. Argumentos com espaço **não precisam de aspas** se o resto da linha for um único comando (`play`, `add`, `search`).
+
+### Party e conta
+
+| Comando | Quem | Para quê |
+|---------|------|----------|
+| `config nickname Nome` | Qualquer | Salva apelido no config (`%AppData%\bene\config.json`) |
+| `create [Nickname]` | Host | Cria party; você vira host; mostra código |
+| `join CODIGO [Nickname]` | Convidado | Entra com o código de 5 letras |
+| `leave` | Membro | Sai; se era host, passa o cargo |
+| `members` | Membro | Lista quem está na sala |
+| `status` | Membro | API, party, faixa atual, pausado ou não |
+| `host` | Qualquer | Imprime passos para `BENE_LAN` + `join --api` |
+
+### Música
+
+| Comando | Quem | Para quê |
+|---------|------|----------|
+| `play [busca ou url]` | Host | Com busca: resolve no **servidor** e toca. Sem args: mostra faixa atual / inicia fila se parado |
+| `pause` | Host | Pausa para todos (posição salva no servidor) |
+| `resume` | Host | Retoma do ponto pausado (encoder no servidor) |
+| `skip` | Host | Próxima da fila ou para |
+| `add busca ou url` | Membro | Coloca na fila (servidor resolve) |
+| `queue` | Membro | Lista “agora” + fila |
+| `search busca` | Membro | Só metadados (não toca) |
+| `providers` | Membro | Lista providers (ex.: youtube-ytdlp) |
+
+### Flags globais
+
+| Flag | Para quê |
+|------|----------|
+| `--api http://IP:8787` | Servidor remoto (convidado na LAN) |
+| `--no-listen` | **Não** abre ffplay neste PC — só HTTP (convidado em PC alheio) |
+| `--foreground` / `--wait` | Áudio no terminal (debug); não usa `listen-daemon` em segundo plano |
+| `--local-playback` | Baixa e toca **neste** PC (yt-dlp local; legado) |
+| `--config-dir pasta` | Outro `config.json` (dois usuários no mesmo Windows) |
+
+### Servidor
+
+| Comando | Para quê |
+|---------|----------|
+| `bened` / `cargo run -p bene-server` | API + stream na porta **8787** |
+| `BENE_LAN=1` | Escuta em `0.0.0.0:8787` (LAN/VPN) |
+| `BENE_ADDR=host:porta` | Endereço de bind explícito |
+
+---
+
+## Rede (resumo)
 
 | Variável | Efeito |
 |----------|--------|
-| (padrão) | Servidor em `127.0.0.1:8787` |
-| `BENE_LAN=1` | `0.0.0.0:8787` — amigos usam `bene join CODIGO --api http://SEU_IP:8787` |
-| `BENE_ADDR=host:porta` | Sobrescreve o bind |
+| (padrão) | `127.0.0.1:8787` |
+| `BENE_LAN=1` | `0.0.0.0:8787` + dicas de IP no `create` / `host` |
+| `BENE_ADDR=…` | Sobrescreve |
 
-Reiniciar o servidor apaga parties em memória → `create` de novo. Ver [desenvolvimento-local.md](docs/desenvolvimento-local.md#festa-em-dois-pcs-vpn--lan-sem-cloud).
+Não exponha a porta na internet pública sem túnel; use VPN/LAN + código da party. Ver [seguranca.md](docs/seguranca.md).
 
-## Segurança (resumo)
-
-- CLI padrão: **só API**; servidor faz resolve/stream (`play` / `add` não exigem yt-dlp no cliente).
-- Stream autenticado por `session` de membro.
-- Não commitar `.tools/`; ferramentas via setup-tools ou instalador.
-- Detalhes: [docs/seguranca.md](docs/seguranca.md).
+---
 
 ## Desenvolvimento
 
-Pré-requisitos: Rust stable, yt-dlp + ffmpeg no servidor (`setup-tools`).
-
 ```powershell
 cargo test --workspace
-cargo run -p bene-server
-cargo run -p bene-cli -- create
 ```
 
-Flags úteis: `--no-listen` (só controle remoto), `--local-playback` (legado no PC).
+Crates: `bene-cli` (`bene`), `bene-server` (`bened`), `bene-api`, `bene-party`, etc.
 
-## Fases do produto
+---
 
-1. Fundação — CLI, HTTP  
-2. Parties — salas, host  
-3. Fila — busca, providers  
-4. Player — stream centralizado  
-5. Supabase + deploy Oracle  
-6. TUI e estabilização  
+## Documentação
+
+| Arquivo | Conteúdo |
+|---------|----------|
+| [desenvolvimento-local.md](docs/desenvolvimento-local.md) | Dois terminais, LAN, flags, performance, instalador |
+| [seguranca.md](docs/seguranca.md) | CLI fino, `--no-listen`, stream com `session` |
+| [especificacao.md](docs/especificacao.md) | Produto completo |
+| [arquitetura.md](docs/arquitetura.md) | Evolução Oracle/Supabase |
