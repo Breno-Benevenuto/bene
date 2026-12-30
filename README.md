@@ -92,11 +92,7 @@ bene --no-listen add sugestao de musica
 bene --no-listen status
 ```
 
-**Dois perfis no mesmo Windows** (simular convidado):
-
-```powershell
-bene --config-dir C:\temp\bene-guest join CODIGO Guest --api http://192.168.0.10:8787
-```
+Para simular host + convidado no **mesmo** Windows, use dois PCs na LAN ou outra conta de usuário (o config fica em `%AppData%\bene\` por usuário).
 
 ---
 
@@ -151,7 +147,6 @@ Substitua `bene` por `.\b.cmd` no repo. Argumentos com espaço **não precisam d
 | `--no-listen` | **Não** abre ffplay neste PC — só HTTP (convidado em PC alheio) |
 | `--foreground` / `--wait` | Áudio no terminal (debug); não usa `listen-daemon` em segundo plano |
 | `--local-playback` | Baixa e toca **neste** PC (yt-dlp local; legado) |
-| `--config-dir pasta` | Outro `config.json` (dois usuários no mesmo Windows) |
 
 ### Servidor
 

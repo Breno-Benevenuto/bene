@@ -86,7 +86,7 @@ cargo run -p bene-cli -- host   # guia completo
 cargo run -p bene-cli -- join CODIGO Amigo --api http://<IP-do-host>:8787
 ```
 
-Config separado (mesmo PC, dois perfis): `--config-dir /tmp/bene-guest`.
+Dois CLIs no mesmo usuário Windows compartilham `%AppData%\bene\`; para simular convidado, use outro PC na LAN ou outra conta Windows.
 
 ### Pause / resume sincronizado
 
@@ -97,7 +97,8 @@ O host pausa no segundo **X** → estado grava `paused_position_secs`. No `resum
 ```bash
 BENE_LAN=1 cargo run -p bene-server
 cargo run -p bene-cli -- create Host
-cargo run -p bene-cli --config-dir /tmp/bene-guest -- join CODIGO Guest --api http://<IP-LAN>:8787
+# Em outro PC (ou outro usuário Windows):
+cargo run -p bene-cli -- join CODIGO Guest --api http://<IP-LAN>:8787
 ```
 
 Use o IP LAN impresso no `create`, não `127.0.0.1`, no segundo perfil.
