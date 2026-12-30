@@ -2,6 +2,21 @@
 
 Instalador **per-user** (`%LocalAppData%\Programs\Bene`) com Inno Setup 6. Não exige administrador.
 
+## Reinstalação idempotente (atualizar / reparar)
+
+Rodar `bene-setup.exe` **de novo** (com o mesmo `AppId`) faz **atualização in-place**:
+
+- **Não** desinstala a versão anterior antes.
+- **Não** apaga `%AppData%\bene\` (`config.json`, nickname, party, etc.) — essa pasta fica **fora** de `{app}` e **não** entra em `[InstallDelete]` na reinstalação.
+- Substitui `bene.exe`, `bened.exe` e o conteúdo de `.tools\` pelos arquivos do instalador (modo padrão).
+- Snippet `profile-snippet-b.txt`: pergunta antes de sobrescrever se o arquivo local for mais novo (`promptifolder`).
+
+**Modo reparo** (caixa opcional no assistente): instala **só arquivos ausentes** (`onlyifdoesntexist`), sem substituir binários nem `.tools` já presentes.
+
+PATH e `BENE_TOOLS_DIR` são apenas **adicionados/ajustados** se faltarem; não removem config.
+
+A remoção de `%AppData%\bene\` acontece **somente** na **desinstalação** via Adicionar ou remover programas / `unins000.exe`.
+
 ## O que o instalador faz
 
 1. Copia `bene.exe` (CLI) e `bened.exe` (servidor).
@@ -52,7 +67,7 @@ Após instalar, veja `docs\profile-snippet-b.txt` na pasta de instalação para 
 ## Limitações / futuro
 
 - **macOS / Linux:** instaladores ainda não inclusos; use `cargo run` ou binários manuais + `scripts/setup-tools.sh`.
-- **Atualização:** rode um novo `bene-setup.exe` por cima ou desinstale e reinstale.
+- **Atualização:** rode um novo `bene-setup.exe` por cima (config preservado). Desinstalar só se quiser limpar `%AppData%\bene\`.
 - **yt-dlp/ffmpeg:** versões fixadas no momento do build do instalador; para versões mais novas, recompile o instalador.
 
 ## Layout
