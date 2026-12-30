@@ -1,4 +1,5 @@
 use anyhow::Context;
+use bene_core::tools;
 use std::io::Write;
 use std::process::{Command, Stdio};
 use tokio::io::AsyncReadExt;
@@ -37,7 +38,7 @@ impl Drop for AudioPump {
 }
 
 async fn pump_ytdlp(url: &str, tx: broadcast::Sender<Vec<u8>>) -> anyhow::Result<()> {
-    let mut child = TokioCommand::new("yt-dlp")
+    let mut child = TokioCommand::new(tools::ytdlp())
         .args([
             "-f",
             "bestaudio",
@@ -68,7 +69,7 @@ async fn pump_ytdlp(url: &str, tx: broadcast::Sender<Vec<u8>>) -> anyhow::Result
 
 /// Toca bytes do broadcast no alto-falante da máquina (ffplay).
 pub fn play_pipe(mut rx: broadcast::Receiver<Vec<u8>>) -> anyhow::Result<()> {
-    let mut child = Command::new("ffplay")
+    let mut child = Command::new(tools::ffplay())
         .args(["-nodisp", "-autoexit", "-loglevel", "quiet", "-"])
         .stdin(Stdio::piped())
         .stderr(Stdio::null())

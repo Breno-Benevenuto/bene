@@ -2,6 +2,7 @@ pub mod stream;
 
 use anyhow::{Context, Result};
 use bene_core::playback::Track;
+use bene_core::tools;
 use std::fs;
 use std::path::PathBuf;
 use std::process::Command;
@@ -17,7 +18,7 @@ pub fn play_track(track: &Track, offset_secs: u64) -> Result<()> {
         return play_file(&path, offset_secs);
     }
 
-    let status = Command::new("yt-dlp")
+    let status = Command::new(tools::ytdlp())
         .args([
             "-x",
             "--audio-format",
@@ -83,7 +84,7 @@ fn play_file(path: &PathBuf, offset_secs: u64) -> Result<()> {
     }
     #[cfg(not(windows))]
     {
-        if Command::new("ffplay")
+        if Command::new(tools::ffplay())
             .args([
                 "-nodisp",
                 "-autoexit",

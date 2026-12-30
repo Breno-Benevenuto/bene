@@ -4,6 +4,8 @@ use bene_core::id::new_session_id;
 use bene_core::playback::{PlaybackState, Track};
 use bene_core::session::{valid_nickname, valid_session};
 use bene_party::View;
+use bene_provider::resolve_query;
+use reqwest::StatusCode;
 use chrono::Utc;
 use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
@@ -190,11 +192,21 @@ async fn main() -> Result<()> {
                 if !view.you_are_host {
                     bail!("só o host pode pedir música");
                 }
-                println!("Pedindo ao servidor: «{q}»…");
-                let view = client.play_query(&code, &q).await?;
+                let view = if local_playback {
+                    println!("Resolvendo localmente «{q}» (yt-dlp)…");
+                    let track = resolve_query(&q).map_err(|e| anyhow::anyhow!(e))?;
+                    client.play_track(&code, &track).await?
+                } else {
+                    println!("Pedindo ao servidor: «{q}»…");
+                    client.play_query(&code, &q).await?
+                };
                 if let Some(track) = view.playback.current.as_ref() {
                     print_now_playing(track);
-                    print_server_notice();
+                    if local_playback {
+                        println!("Tocando neste PC (--local-playback).");
+                    } else {
+                        print_server_notice();
+                    }
                 }
             }
             maybe_listen(client.clone(), &cfg, &code, listen, local_playback).await?;
@@ -286,6 +298,24 @@ async fn maybe_listen(
         run_playback_loop(client, cfg, code.to_string(), false).await?;
     }
     Ok(())
+}
+
+fn party_http_err(e: reqwest::Error, code: &str) -> anyhow::Error {
+    if e.status() == Some(StatusCode::NOT_FOUND) {
+        return anyhow::anyhow!(
+            "party {code} não existe no servidor.\n\
+             O bene-server guarda parties só em memória: se você reiniciou o servidor, a party sumiu.\n\
+             Com o servidor ligado, rode de novo: `bene create` (ou `bene join <código>`).\n\
+             API: {e}"
+        );
+    }
+    if e.status() == Some(StatusCode::FORBIDDEN) {
+        return anyhow::anyhow!(
+            "sem acesso à party {code} (sessão não é membro). Use `bene join` ou `bene create`.\n\
+             API: {e}"
+        );
+    }
+    e.into()
 }
 
 fn print_server_notice() {
@@ -551,9 +581,19 @@ impl ApiClient {
             .get(url)
             .header("X-Bene-Session", &self.session)
             .send()
-            .await?
-            .error_for_status()?;
+            .await?;
+        let resp = resp
+            .error_for_status()
+            .map_err(|e| party_http_err(e, &code))?;
         Ok(resp.json().await?)
+    }
+    async fn play_track(&self, code: &str, track: &Track) -> Result<View> {
+        let code = code::normalize(code);
+        self.post_json_long(
+            &format!("/v1/parties/{code}/play"),
+            serde_json::json!({ "track": track }),
+        )
+        .await
     }
     async fn play_query(&self, code: &str, query: &str) -> Result<View> {
         let code = code::normalize(code);
