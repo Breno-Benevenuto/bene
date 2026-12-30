@@ -1,15 +1,17 @@
 use bene_core::playback::PlaybackState;
+use chrono::Utc;
 use bene_party::{PartyError, Service};
 use bene_playback::stream::AudioPump;
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::sync::{mpsc, RwLock};
 use tokio::task::JoinHandle;
 
 struct PartyPlayback {
     video_id: String,
     pump: Arc<AudioPump>,
-    player: JoinHandle<()>,
+    advance_timer: JoinHandle<()>,
 }
 
 pub struct PlaybackHub {
@@ -57,20 +59,25 @@ impl PlaybackHub {
             }
         }
         self.stop(code).await;
-        let Ok(pump) = AudioPump::spawn(&track.webpage_url) else {
+        let offset_secs = pb.elapsed_secs(Utc::now());
+        let Ok(pump) = AudioPump::spawn(&track.webpage_url, offset_secs) else {
             tracing::warn!(code, "playback.pump.spawn_failed");
             return;
         };
+        if offset_secs > 0 {
+            tracing::info!(code, offset_secs, "playback.pump.offset");
+        }
         let pump = Arc::new(pump);
-        let rx_play = pump.subscribe();
+
+        let elapsed = pb.elapsed_secs(Utc::now());
+        let total = track.duration_secs.max(1);
+        let wait_secs = total.saturating_sub(elapsed).max(1) as u64;
+
         let parties = self.parties.clone();
         let advance_tx = self.advance_tx.clone();
         let code_adv = code.to_string();
-        let player = tokio::spawn(async move {
-            let play = tokio::task::spawn_blocking(move || bene_playback::stream::play_pipe(rx_play));
-            if play.await.is_err() {
-                return;
-            }
+        let advance_timer = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_secs(wait_secs)).await;
             if let Ok(host) = parties.host_session_for(&code_adv).await {
                 match parties.control(&code_adv, &host, "skip").await {
                     Ok(view) => {
@@ -84,13 +91,14 @@ impl PlaybackHub {
                 }
             }
         });
+
         let mut map = self.active.write().await;
         map.insert(
             code.to_string(),
             PartyPlayback {
                 video_id: track.video_id.clone(),
                 pump,
-                player,
+                advance_timer,
             },
         );
     }
@@ -103,7 +111,7 @@ impl PlaybackHub {
     async fn stop(&self, code: &str) {
         let mut map = self.active.write().await;
         if let Some(cur) = map.remove(code) {
-            cur.player.abort();
+            cur.advance_timer.abort();
             drop(cur.pump);
         }
     }

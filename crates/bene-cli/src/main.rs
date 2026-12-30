@@ -1,5 +1,7 @@
 use anyhow::{bail, Context, Result};
 use bene_core::code;
+use bene_core::net;
+use bene_core::tools;
 use bene_core::id::new_session_id;
 use bene_core::playback::{PlaybackState, Track};
 use bene_core::session::{valid_nickname, valid_session};
@@ -21,9 +23,9 @@ struct Cli {
     /// Toca áudio neste PC (yt-dlp + player local).
     #[arg(long, global = true, env = "BENE_LOCAL_PLAYBACK")]
     local_playback: bool,
-    /// Escuta o stream HTTP do servidor neste PC (ffplay).
-    #[arg(long, global = true, env = "BENE_LISTEN")]
-    listen: bool,
+    /// Só API; não toca áudio neste PC (útil em scripts).
+    #[arg(long, global = true, env = "BENE_NO_LISTEN")]
+    no_listen: bool,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -62,6 +64,8 @@ enum Cmd {
     Search {
         query: Vec<String>,
     },
+    /// Dicas para hospedar na LAN/VPN (servidor em 0.0.0.0).
+    Host,
 }
 
 #[derive(Subcommand)]
@@ -83,7 +87,7 @@ struct FileConfig {
 #[tokio::main]
 async fn main() -> Result<()> {
     let cli = Cli::parse();
-    let listen = cli.listen;
+    let no_listen = cli.no_listen;
     let local_playback = cli.local_playback;
     let mut cfg = load_config()?;
     if let Some(ref api) = cli.api {
@@ -120,6 +124,7 @@ async fn main() -> Result<()> {
             if view.you_are_host {
                 println!("Você é o host.");
             }
+            print_join_hints(&cfg.api_base_url, &view.code);
         }
         Cmd::Join { code, nickname } => {
             let nick = need_nickname(&cfg, nickname)?;
@@ -183,8 +188,6 @@ async fn main() -> Result<()> {
                     print_now_playing(track);
                     if view.playback.paused {
                         println!("(pausado)");
-                    } else {
-                        print_server_notice();
                     }
                 }
             } else {
@@ -204,12 +207,10 @@ async fn main() -> Result<()> {
                     print_now_playing(track);
                     if local_playback {
                         println!("Tocando neste PC (--local-playback).");
-                    } else {
-                        print_server_notice();
                     }
                 }
             }
-            maybe_listen(client.clone(), &cfg, &code, listen, local_playback).await?;
+            maybe_play_audio(client.clone(), &cfg, &code, no_listen, local_playback).await?;
         }
         Cmd::Pause => {
             let view = control(&client, &cfg, "pause").await?;
@@ -219,10 +220,10 @@ async fn main() -> Result<()> {
             println!("Pausado na party.");
         }
         Cmd::Resume => {
-            control_and_sync(client.clone(), &cfg, "resume", listen, local_playback).await?
+            control_and_sync(client.clone(), &cfg, "resume", no_listen, local_playback).await?
         }
         Cmd::Skip => {
-            control_and_sync(client.clone(), &cfg, "skip", listen, local_playback).await?
+            control_and_sync(client.clone(), &cfg, "skip", no_listen, local_playback).await?
         }
         Cmd::Add { query } => {
             let code = active_party(&cfg)?;
@@ -260,6 +261,9 @@ async fn main() -> Result<()> {
                 println!("  {}", track.webpage_url);
             }
         }
+        Cmd::Host => {
+            print_host_guide(&cfg.api_base_url);
+        }
     }
     Ok(())
 }
@@ -268,7 +272,7 @@ async fn control_and_sync(
     client: Arc<ApiClient>,
     cfg: &FileConfig,
     action: &str,
-    listen: bool,
+    no_listen: bool,
     local_playback: bool,
 ) -> Result<()> {
     let view = control(&client, cfg, action).await?;
@@ -276,28 +280,74 @@ async fn control_and_sync(
         print_now_playing(track);
     }
     if view.playback.current.is_some() && !view.playback.paused {
-        print_server_notice();
         let code = active_party(cfg)?;
-        maybe_listen(client, cfg, &code, listen, local_playback).await?;
+        maybe_play_audio(client, cfg, &code, no_listen, local_playback).await?;
     } else {
         println!("Fila vazia / parado.");
     }
     Ok(())
 }
 
-async fn maybe_listen(
+/// Padrão: escuta o stream do servidor neste PC (Oracle + CLI remoto).
+async fn maybe_play_audio(
     client: Arc<ApiClient>,
     cfg: &FileConfig,
     code: &str,
-    listen: bool,
+    no_listen: bool,
     local_playback: bool,
 ) -> Result<()> {
+    if no_listen {
+        println!("(sem áudio local; omita --no-listen para ouvir)");
+        return Ok(());
+    }
     if local_playback {
         run_playback_loop(client, cfg, code.to_string(), true).await?;
-    } else if listen {
+    } else {
+        if let Err(msg) = tools::require_client_player() {
+            bail!("{msg}");
+        }
+        println!("Conectando ao stream do servidor…");
         run_playback_loop(client, cfg, code.to_string(), false).await?;
     }
     Ok(())
+}
+
+fn print_join_hints(api_base: &str, party_code: &str) {
+    let port = net::port_from_api_base(api_base);
+    let urls = net::join_api_urls(port);
+    if urls.is_empty() {
+        return;
+    }
+    println!();
+    println!("Amigos na mesma VPN/LAN (sem abrir porta na internet):");
+    for url in &urls {
+        let norm = code::normalize(party_code);
+        println!("  bene join {norm} --api {url}");
+    }
+    println!(
+        "(Servidor: BENE_LAN=1 ou BENE_ADDR=0.0.0.0:{port}; áudio protegido por código da party + sessionId.)"
+    );
+}
+
+fn print_host_guide(api_base: &str) {
+    let port = net::port_from_api_base(api_base);
+    println!("Hospedar festa na LAN/VPN (sem cloud):");
+    println!();
+    println!("1) No PC que toca o áudio, suba o servidor em todas as interfaces:");
+    println!("     BENE_LAN=1 cargo run -p bene-server");
+    println!("   ou: BENE_ADDR=0.0.0.0:{port} cargo run -p bene-server");
+    println!();
+    println!("2) Neste PC, crie a party:");
+    println!("     bene create");
+    println!("   API atual: {api_base}");
+    println!();
+    println!("3) Amigos (exemplo após create):");
+    print_join_hints(api_base, "CODIGO");
+    println!();
+    println!(
+        "Segurança: use VPN (ex.: Tailscale 100.x) ou Wi‑Fi doméstico; evite port-forward. \
+         O stream exige membro da party (`GET …/stream?session=`)."
+    );
 }
 
 fn party_http_err(e: reqwest::Error, code: &str) -> anyhow::Error {
@@ -316,11 +366,6 @@ fn party_http_err(e: reqwest::Error, code: &str) -> anyhow::Error {
         );
     }
     e.into()
-}
-
-fn print_server_notice() {
-    println!("Áudio no servidor — controle com pause / resume / skip; status com `bene status`.");
-    println!("Neste PC: `--listen` (stream) ou `--local-playback` (player local).");
 }
 
 async fn run_playback_loop(
@@ -362,7 +407,12 @@ async fn run_server_stream_loop(
             }
             continue;
         }
-        println!("Stream do servidor…");
+        let offset = playback_offset_secs(&view.playback);
+        if offset > 0 {
+            println!("Stream do servidor (a partir de {offset}s)…");
+        } else {
+            println!("Stream do servidor…");
+        }
         print_now_playing(&track);
         let url = client.stream_url(&code);
         let vid = track.video_id.clone();
@@ -418,7 +468,7 @@ async fn run_server_stream_loop(
 
 fn play_stream_url(url: &str) -> Result<()> {
     use std::process::Command;
-    let status = Command::new("ffplay")
+    let status = Command::new(tools::ffplay())
         .args(["-nodisp", "-autoexit", "-loglevel", "quiet", url])
         .status()
         .context("ffplay (instale ffmpeg)")?;
@@ -437,7 +487,18 @@ async fn run_local_playback_loop(client: Arc<ApiClient>, code: String) -> Result
             break;
         };
         if view.playback.paused {
-            break;
+            println!("Pausado — aguardando resume do host…");
+            loop {
+                tokio::time::sleep(Duration::from_secs(2)).await;
+                let v = client.get(&code).await?;
+                if !v.playback.paused {
+                    break;
+                }
+                if v.playback.current.is_none() {
+                    return Ok(());
+                }
+            }
+            continue;
         }
         let offset = playback_offset_secs(&view.playback);
         let is_host = view.you_are_host;
