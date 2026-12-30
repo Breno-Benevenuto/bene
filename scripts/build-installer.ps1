@@ -1,5 +1,5 @@
-# Compila bene.exe + bened.exe (release), baixa .tools e gera bene-setup.exe (Inno Setup 6).
-# Requer: Rust, Inno Setup 6 — https://jrsoftware.org/isdl.php
+﻿# Compila bene.exe + bened.exe (release), baixa .tools e gera bene-setup.exe (Inno Setup 6).
+# Requer: Rust, Inno Setup 6 - https://jrsoftware.org/isdl.php
 $ErrorActionPreference = "Stop"
 $Root = Split-Path -Parent $PSScriptRoot
 $InstallerDir = Join-Path $Root "installer\windows"
@@ -25,7 +25,7 @@ $Release = Join-Path $Root "target\release"
 foreach ($bin in @("bene.exe", "bened.exe")) {
     $p = Join-Path $Release $bin
     if (-not (Test-Path $p)) {
-        throw "Binário ausente: $p"
+        throw "Binario ausente: $p"
     }
 }
 
@@ -47,7 +47,7 @@ $Iscc = @(
 
 if (-not $Iscc) {
     Write-Host ""
-    Write-Host "Inno Setup 6 não encontrado. Instale em:" -ForegroundColor Yellow
+    Write-Host "Inno Setup 6 nao encontrado. Instale em:" -ForegroundColor Yellow
     Write-Host "  https://jrsoftware.org/isdl.php" -ForegroundColor Yellow
     Write-Host "Staging pronto em: $Staging" -ForegroundColor Yellow
     exit 2
@@ -65,5 +65,5 @@ if ($Iscc -eq "iscc") {
 $Setup = Join-Path $OutDir "bene-setup.exe"
 Write-Host ""
 Write-Host "Pronto: $Setup" -ForegroundColor Green
-Write-Host "O desinstalador é gerado automaticamente (unins000.exe na pasta de instalação)."
-Write-Host "Assinatura de código: não incluída — veja installer/windows/README.md"
+Write-Host "O desinstalador e gerado automaticamente (unins000.exe na pasta de instalacao)."
+Write-Host "Assinatura de codigo: nao incluida - veja installer/windows/README.md"
