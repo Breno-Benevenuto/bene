@@ -167,6 +167,15 @@ async fn main() -> Result<()> {
                 println!("Você é o host.");
             }
             print_join_hints(&cfg.api_base_url, &view.code);
+            maybe_play_audio(
+                client.clone(),
+                &cfg,
+                &view.code,
+                no_listen,
+                local_playback,
+                foreground,
+            )
+            .await?;
         }
         Cmd::Join { code, nickname } => {
             let nick = need_nickname(&cfg, nickname)?;
@@ -179,6 +188,15 @@ async fn main() -> Result<()> {
             if let Some(t) = view.playback.current.as_ref() {
                 print_now_playing(t);
             }
+            maybe_play_audio(
+                client.clone(),
+                &cfg,
+                &view.code,
+                no_listen,
+                local_playback,
+                foreground,
+            )
+            .await?;
         }
         Cmd::Leave => {
             if cfg.party_code.is_empty() {
@@ -394,7 +412,8 @@ async fn maybe_play_audio(
         }
         return Ok(());
     }
-    let pid = listen_daemon::spawn_listen_daemon(local_playback, Some(&cfg.api_base_url))?;
+    let pid =
+        listen_daemon::ensure_listen_daemon(local_playback, Some(&cfg.api_base_url))?;
     if local_playback {
         println!("Tocando em segundo plano neste PC (daemon PID {pid}).");
     } else {
@@ -480,9 +499,13 @@ async fn run_server_stream_loop(
 ) -> Result<()> {
     let _ = cfg;
     loop {
-        let view = client.get(&code).await?;
+        let view = match client.get(&code).await {
+            Ok(v) => v,
+            Err(_) => break,
+        };
         let Some(track) = view.playback.current.clone() else {
-            break;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            continue;
         };
         if view.playback.paused {
             println!("Pausado — aguardando resume do host…");
@@ -539,9 +562,13 @@ async fn run_server_stream_loop(
         if !stream_ended {
             play.abort();
         }
-        let view = client.get(&code).await?;
+        let view = match client.get(&code).await {
+            Ok(v) => v,
+            Err(_) => break,
+        };
         let Some(cur) = view.playback.current.as_ref() else {
-            break;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            continue;
         };
         if cur.video_id != vid {
             continue;
@@ -552,7 +579,7 @@ async fn run_server_stream_loop(
                 continue;
             }
         }
-        break;
+        tokio::time::sleep(Duration::from_secs(2)).await;
     }
     Ok(())
 }
@@ -576,9 +603,13 @@ fn play_stream_url(url: &str) -> Result<()> {
 /// O host avança a fila via API (`skip`); convidados só atualizam estado e seguem a faixa nova.
 async fn run_local_playback_loop(client: Arc<ApiClient>, code: String) -> Result<()> {
     loop {
-        let view = client.get(&code).await?;
+        let view = match client.get(&code).await {
+            Ok(v) => v,
+            Err(_) => break,
+        };
         let Some(track) = view.playback.current.clone() else {
-            break;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            continue;
         };
         if view.playback.paused {
             println!("Pausado — aguardando resume do host…");
@@ -598,9 +629,13 @@ async fn run_local_playback_loop(client: Arc<ApiClient>, code: String) -> Result
         let is_host = view.you_are_host;
         play_with_end_timer(client.clone(), code.clone(), track.clone(), offset, is_host).await?;
 
-        let view = client.get(&code).await?;
+        let view = match client.get(&code).await {
+            Ok(v) => v,
+            Err(_) => break,
+        };
         let Some(cur) = view.playback.current.as_ref() else {
-            break;
+            tokio::time::sleep(Duration::from_secs(2)).await;
+            continue;
         };
         if cur.video_id != track.video_id {
             continue;
@@ -611,7 +646,7 @@ async fn run_local_playback_loop(client: Arc<ApiClient>, code: String) -> Result
                 continue;
             }
         }
-        break;
+        tokio::time::sleep(Duration::from_secs(2)).await;
     }
     Ok(())
 }
