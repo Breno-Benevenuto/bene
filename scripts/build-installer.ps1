@@ -17,6 +17,9 @@ Write-Host "==> cargo build --release (bene-cli, bene-server)"
 Push-Location $Root
 try {
     cargo build --release -p bene-cli -p bene-server
+    if ($LASTEXITCODE -ne 0) {
+        throw "cargo build falhou com código $LASTEXITCODE"
+    }
 } finally {
     Pop-Location
 }
@@ -60,6 +63,9 @@ if ($Iscc -eq "iscc") {
     & iscc "/DStagingDir=$Staging" "/DMyAppVersion=$Version" "/O$OutDir" $Iss
 } else {
     & $Iscc "/DStagingDir=$Staging" "/DMyAppVersion=$Version" "/O$OutDir" $Iss
+}
+if ($LASTEXITCODE -ne 0) {
+    throw "ISCC falhou com código $LASTEXITCODE"
 }
 
 $Setup = Join-Path $OutDir "bene-setup.exe"
