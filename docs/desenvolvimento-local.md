@@ -99,6 +99,48 @@ Use o IP LAN impresso no `create`, não `127.0.0.1`, no segundo perfil.
 | `--no-listen` | Só API |
 | `--local-playback` | Player local, sem stream |
 
+## Uso rápido (Windows)
+
+Build único (CLI + servidor):
+
+```powershell
+cargo build --release -p bene-cli -p bene-server
+```
+
+Na raiz do repo, sem `cargo run`:
+
+```powershell
+.\b.cmd play "música"
+.\b.cmd create MeuNick
+.\b.cmd join CODIGO Convidado
+.\b.cmd pause
+```
+
+O `b.cmd` usa `target\release\bene.exe` se existir; senão `target\debug\bene.exe`. O mesmo vale para o servidor (`.\b.cmd host` → `bened.exe`).
+
+**Servidor (áudio na máquina):**
+
+```powershell
+.\b.cmd host
+```
+
+Para festa VPN/LAN (amigos usam `--api http://SEU_IP:8787`), na **mesma janela**:
+
+```powershell
+$env:BENE_LAN = "1"
+.\b.cmd host
+```
+
+Com `BENE_LAN=1`, o launcher define `BENE_ADDR=0.0.0.0:8787` se você ainda não tiver `BENE_ADDR` (alinha à tabela **Endereço do servidor** acima).
+
+**PowerShell (menos digitação):** no perfil ou na sessão:
+
+```powershell
+function b! { & "$PWD\b.cmd" @args }
+```
+
+Depois: `b! play foo`, `b! host`, etc. Alternativa: `.\scripts\b.ps1 play foo`.
+
 ## API (resumo)
 
 - `POST /v1/parties/:code/play` — `{ "query": "..." }`
