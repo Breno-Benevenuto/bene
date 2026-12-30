@@ -64,6 +64,48 @@ cargo run -p bene-cli -- status
 | `--listen` | Este PC também escuta o stream HTTP (`ffplay`) |
 | `--local-playback` | yt-dlp + player neste PC (legado) |
 
+## Uso rápido (Windows)
+
+Build único (CLI + servidor):
+
+```powershell
+cargo build --release -p bene-cli -p bene-server
+```
+
+Na raiz do repo, sem `cargo run`:
+
+```powershell
+.\b.cmd play "música"
+.\b.cmd create MeuNick
+.\b.cmd join CODIGO Convidado
+.\b.cmd pause
+```
+
+O `b.cmd` usa `target\release\bene.exe` se existir; senão `target\debug\bene.exe`. O mesmo vale para o servidor.
+
+**Servidor (áudio na máquina):**
+
+```powershell
+.\b.cmd host
+```
+
+Para aceitar conexões na LAN (amigos apontam `--api http://SEU_IP:8787`), na **mesma janela** antes de subir o host:
+
+```powershell
+$env:BENE_LAN = "1"
+.\b.cmd host
+```
+
+Com `BENE_LAN=1`, o launcher define `BENE_ADDR=0.0.0.0:8787` se você ainda não tiver `BENE_ADDR`. Ou defina à mão: `$env:BENE_ADDR = "0.0.0.0:8787"`.
+
+**PowerShell (menos digitação):** no perfil ou na sessão:
+
+```powershell
+function b! { & "$PWD\b.cmd" @args }
+```
+
+Depois: `b! play foo`, `b! host`, etc. Alternativa: `.\scripts\b.ps1 play foo`.
+
 ## API
 
 - `POST /v1/parties/:code/play` com `{ "query": "texto ou url" }` — servidor resolve e toca
