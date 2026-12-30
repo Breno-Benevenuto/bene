@@ -59,7 +59,7 @@ Se o Inno não estiver instalado, o script ainda monta `installer\windows\stagin
 
 ## Baixar para uso (usuários finais)
 
-Abra **[Releases](https://github.com/Breno-Benevenuto/bene/releases)** no GitHub, escolha a versão desejada e baixe **`bene-setup.exe`**. Execute o instalador e reinicie o terminal (PATH + `BENE_HOME`).
+Abra **[Releases](https://github.com/Breno-Benevenuto/party-queue/releases)** no GitHub, escolha a versão desejada e baixe **`bene-setup.exe`**. Execute o instalador e reinicie o terminal (PATH + `BENE_HOME`).
 
 ### Assinatura de código
 

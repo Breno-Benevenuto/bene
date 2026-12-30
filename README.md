@@ -27,7 +27,7 @@ Se o host sair da party, outro membro vira host automaticamente.
 
 ### Pré-requisito (uma vez)
 
-1. Baixe **`bene-setup.exe`** em [GitHub Releases](https://github.com/Breno-Benevenuto/bene/releases) (ou compile localmente — [installer/windows/](installer/windows/)). O instalador copia `bene`, `bened`, `.tools\`, PATH, `BENE_HOME` / `BENE_TOOLS_DIR`.
+1. Baixe **`bene-setup.exe`** em [GitHub Releases](https://github.com/Breno-Benevenuto/party-queue/releases) (ou compile localmente — [installer/windows/](installer/windows/)). O instalador copia `bene`, `bened`, `.tools\`, PATH, `BENE_HOME` / `BENE_TOOLS_DIR`.
 2. **Feche e abra o terminal** para carregar o PATH.
 3. (Opcional) Na instalação, marque o snippet do profile para **`b!`** / **`b!play`** no PowerShell — ou use [docs/profile-snippet-b.txt](docs/profile-snippet-b.txt).
 
@@ -218,7 +218,7 @@ Crates: `bene-cli` (`bene`), `bene-server` (`bened`), `bene-api`, `bene-party`, 
 
 | Gatilho | O que acontece |
 |--------|----------------|
-| **Push em `master`** | Workflow [Release on master](.github/workflows/release-on-master.yml): incrementa **patch** em `[workspace.package].version` no `Cargo.toml`, commit `chore(release): …` (bot), tag `v*`, testes, `bene-setup.exe` e [GitHub Release](https://github.com/Breno-Benevenuto/bene/releases). |
+| **Push em `master`** | Workflow [Release on master](.github/workflows/release-on-master.yml): incrementa **patch** em `[workspace.package].version` no `Cargo.toml`, commit `chore(release): …` (bot), tag `v*`, testes, `bene-setup.exe` e [GitHub Release](https://github.com/Breno-Benevenuto/party-queue/releases). |
 | **Push de tag `v*`** | Workflow [Release](.github/workflows/release.yml): mesmos testes + instalador (útil para re-disparar sem novo bump). |
 | **`workflow_dispatch`** | Em *Release on master*: escolha **patch** / **minor** / **major** antes de rodar. |
 
