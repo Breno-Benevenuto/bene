@@ -214,6 +214,28 @@ Crates: `bene-cli` (`bene`), `bene-server` (`bened`), `bene-api`, `bene-party`, 
 
 ---
 
+## Releases (CI)
+
+| Gatilho | O que acontece |
+|--------|----------------|
+| **Push em `master`** | Workflow [Release on master](.github/workflows/release-on-master.yml): incrementa **patch** em `[workspace.package].version` no `Cargo.toml`, commit `chore(release): …` (bot), tag `v*`, testes, `bene-setup.exe` e [GitHub Release](https://github.com/Breno-Benevenuto/bene/releases). |
+| **Push de tag `v*`** | Workflow [Release](.github/workflows/release.yml): mesmos testes + instalador (útil para re-disparar sem novo bump). |
+| **`workflow_dispatch`** | Em *Release on master*: escolha **patch** / **minor** / **major** antes de rodar. |
+
+**Não publicar** neste merge: inclua `[skip release]` na mensagem do commit (ex.: squash merge). O commit do bot (`github-actions[bot]`, mensagem `chore(release):`) não dispara outro bump — evita release em duplicata.
+
+**Major ou minor** em merge normal: edite a versão no `Cargo.toml` antes de mergear; o pipeline só soma patch em cima do valor atual. Ou use *workflow_dispatch* com minor/major.
+
+**Rust nos workflows:** canal **stable** do repositório ([`rust-toolchain.toml`](rust-toolchain.toml)), via `dtolnay/rust-toolchain@stable`.
+
+**Repetir um release que falhou** (ex. tag `v0.1.0` sem artefato):
+
+1. Apague a tag remota e local: `git push origin :refs/tags/v0.1.0` (e `git tag -d v0.1.0` localmente se existir).
+2. Recrie a tag no commit certo: `git tag v0.1.0 <sha>` e `git push origin v0.1.0`, **ou**
+3. Actions → **Release on master** → *Run workflow* (bump desejado; se a tag já existir, o job pula o bump e não reenvia o instalador — apague a tag antes se precisar rebuild).
+
+---
+
 ## Documentação
 
 | Arquivo | Conteúdo |

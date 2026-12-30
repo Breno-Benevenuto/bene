@@ -1,0 +1,113 @@
+# Bump patch version on master, tag v*, then run the Release workflow (installer + GH Release).
+# Skips version-bump commits from github-actions[bot] and merges with [skip release].
+name: Release on master
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+    inputs:
+      bump:
+        description: "Incremento semver (patch automático em push; use minor/major aqui)"
+        required: false
+        default: patch
+        type: choice
+        options:
+          - patch
+          - minor
+          - major
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-on-master
+  cancel-in-progress: false
+
+jobs:
+  bump-and-tag:
+    runs-on: ubuntu-latest
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (
+        github.event_name == 'push' &&
+        !contains(github.event.head_commit.message, '[skip release]') &&
+        github.event.head_commit.author.name != 'github-actions[bot]' &&
+        !startsWith(github.event.head_commit.message, 'chore(release):')
+      )
+    outputs:
+      tag: ${{ steps.bump.outputs.tag }}
+      version: ${{ steps.bump.outputs.version }}
+      skipped: ${{ steps.bump.outputs.skipped }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Bump workspace version and tag
+        id: bump
+        env:
+          BUMP_KIND: ${{ github.event_name == 'workflow_dispatch' && inputs.bump || 'patch' }}
+        run: |
+          set -euo pipefail
+
+          CURRENT=$(awk '
+            /^\[workspace\.package\]/ { in_ws=1 }
+            in_ws && /^version = / {
+              gsub(/version = "|"/, "", $0)
+              print $0
+              exit
+            }
+            /^\[/ && !/^\[workspace\.package\]/ { in_ws=0 }
+          ' Cargo.toml)
+
+          if [[ -z "$CURRENT" ]]; then
+            echo "::error::Não achei [workspace.package] version em Cargo.toml"
+            exit 1
+          fi
+
+          IFS='.' read -r MAJOR MINOR PATCH <<< "$CURRENT"
+          case "$BUMP_KIND" in
+            major) MAJOR=$((MAJOR + 1)); MINOR=0; PATCH=0 ;;
+            minor) MINOR=$((MINOR + 1)); PATCH=0 ;;
+            patch) PATCH=$((PATCH + 1)) ;;
+            *) echo "::error::bump inválido: $BUMP_KIND"; exit 1 ;;
+          esac
+          NEW_VERSION="${MAJOR}.${MINOR}.${PATCH}"
+          TAG="v${NEW_VERSION}"
+
+          if git rev-parse "$TAG" >/dev/null 2>&1; then
+            echo "Tag $TAG já existe; nada a fazer."
+            echo "skipped=true" >> "$GITHUB_OUTPUT"
+            echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+            echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          awk -v new="$NEW_VERSION" '
+            /^\[workspace\.package\]/ { in_ws=1 }
+            in_ws && /^version = / { print "version = \"" new "\""; next }
+            /^\[/ && !/^\[workspace\.package\]/ { in_ws=0 }
+            { print }
+          ' Cargo.toml > Cargo.toml.tmp && mv Cargo.toml.tmp Cargo.toml
+
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml
+          git commit -m "chore(release): bump version to ${NEW_VERSION}"
+          git tag -a "$TAG" -m "Release ${NEW_VERSION}"
+          git push origin HEAD:master
+          git push origin "$TAG"
+
+          echo "skipped=false" >> "$GITHUB_OUTPUT"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$NEW_VERSION" >> "$GITHUB_OUTPUT"
+          echo "Released $TAG (Cargo.toml -> $NEW_VERSION)"
+
+  release:
+    needs: bump-and-tag
+    if: needs.bump-and-tag.result == 'success' && needs.bump-and-tag.outputs.skipped != 'true'
+    uses: ./.github/workflows/release.yml
+    with:
+      tag: ${{ needs.bump-and-tag.outputs.tag }}
