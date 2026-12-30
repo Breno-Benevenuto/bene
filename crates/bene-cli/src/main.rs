@@ -13,6 +13,9 @@ use clap::{Parser, Subcommand};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
+
+/// Intervalo de poll do `listen-daemon` (GET party); bucket de leitura no servidor.
+const PLAYBACK_POLL_SECS: u64 = 3;
 use std::time::Duration;
 
 mod listen_daemon;
@@ -283,8 +286,9 @@ async fn main() -> Result<()> {
             .await?;
         }
         Cmd::Pause => {
-            let view = control(&client, &cfg, "pause").await?;
+            let result = control(&client, &cfg, "pause").await;
             listen_daemon::stop_listen_daemon()?;
+            let view = result?;
             if let Some(t) = view.playback.current.as_ref() {
                 print_now_playing(t);
             }
@@ -511,7 +515,7 @@ async fn run_server_stream_loop(
         if view.playback.paused {
             println!("Pausado — aguardando resume do host…");
             loop {
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                tokio::time::sleep(Duration::from_secs(PLAYBACK_POLL_SECS)).await;
                 let v = client.get(&code).await?;
                 if !v.playback.paused {
                     break;
@@ -541,7 +545,7 @@ async fn run_server_stream_loop(
         let mut stream_ended = false;
         loop {
             tokio::select! {
-                _ = tokio::time::sleep(Duration::from_secs(2)) => {
+                _ = tokio::time::sleep(Duration::from_secs(PLAYBACK_POLL_SECS)) => {
                     let Ok(v) = client_poll.get(&code_poll).await else {
                         break;
                     };
@@ -615,7 +619,7 @@ async fn run_local_playback_loop(client: Arc<ApiClient>, code: String) -> Result
         if view.playback.paused {
             println!("Pausado — aguardando resume do host…");
             loop {
-                tokio::time::sleep(Duration::from_secs(2)).await;
+                tokio::time::sleep(Duration::from_secs(PLAYBACK_POLL_SECS)).await;
                 let v = client.get(&code).await?;
                 if !v.playback.paused {
                     break;

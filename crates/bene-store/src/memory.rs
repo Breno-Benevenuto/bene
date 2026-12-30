@@ -172,7 +172,7 @@ impl Store for MemoryStore {
 
     async fn allow_rate(
         &self,
-        session_id: &str,
+        rate_key: &str,
         now: DateTime<Utc>,
         max: usize,
     ) -> Result<(), StoreError> {
@@ -181,7 +181,7 @@ impl Store for MemoryStore {
         let window = DateTime::from_timestamp(secs - secs % 60, 0)
             .unwrap()
             .with_timezone(&Utc);
-        let entry = g.rates.entry(session_id.to_string()).or_insert((window, 0));
+        let entry = g.rates.entry(rate_key.to_string()).or_insert((window, 0));
         if entry.0 != window {
             *entry = (window, 0);
         }

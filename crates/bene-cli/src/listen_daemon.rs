@@ -46,6 +46,7 @@ pub fn write_pid_file(path: &Path, pid: u32) -> Result<()> {
 pub fn stop_listen_daemon() -> Result<()> {
     if let Some(pid) = read_listen_pid()? {
         kill_process(pid);
+        wait_process_exit(pid, 40);
     }
     clear_listen_pid_file()?;
     Ok(())
@@ -117,6 +118,15 @@ pub fn is_process_alive(pid: u32) -> bool {
             }
             _ => false,
         }
+    }
+}
+
+fn wait_process_exit(pid: u32, attempts: u32) {
+    for _ in 0..attempts {
+        if !is_process_alive(pid) {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
 }
 

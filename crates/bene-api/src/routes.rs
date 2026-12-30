@@ -86,7 +86,7 @@ async fn resolve_track(
     if session.is_empty() {
         return Err(map_party(bene_party::PartyError::Forbidden));
     }
-    let _ = st.parties.gate(&session).await.map_err(map_party)?;
+    let _ = st.parties.gate_write(&session).await.map_err(map_party)?;
     let track = resolve_query(body.query).await?;
     Ok(Json(track))
 }
