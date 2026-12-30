@@ -14,7 +14,7 @@ Para quem **não** desenvolve com Rust: use o instalador gerado a partir de `ins
 - Baixe ou compile `bene-setup.exe` (`.\scripts\build-installer.ps1` no Windows).
 - Instala em `%LocalAppData%\Programs\Bene` (sem pedir administrador).
 - Inclui `bene`, `bened` e `.tools\` (yt-dlp + ffmpeg) no PATH do usuário.
-- Desinstalar remove binários, `.tools`, PATH, `BENE_TOOLS_DIR` e `%AppData%\bene\` (config do CLI), **sem** apagar músicas do usuário.
+- Rodar o instalador de novo **atualiza** binários/ferramentas e **preserva** `%AppData%\bene\` (modo reparo opcional). Só a **desinstalação** apaga o config.
 
 Depois de instalar: `bened` em um terminal, `bene create` em outro. Snippet opcional `b!` em `docs/profile-snippet-b.txt` (copiado para a pasta de instalação).
 
