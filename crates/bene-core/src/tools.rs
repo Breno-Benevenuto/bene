@@ -68,24 +68,30 @@ pub fn executable_available(path: &Path) -> bool {
             .unwrap_or(false)
 }
 
-/// Falha rápido no `bene-server` se ferramentas obrigatórias não existirem.
+/// Oracle / nuvem: só **yt-dlp** no servidor (stream HTTP). ffplay fica no PC do CLI.
 pub fn require_server_playback_tools() -> Result<(), String> {
     let ytdlp = ytdlp();
-    let ffplay = ffplay();
-    let mut missing = Vec::new();
-    if !executable_available(&ytdlp) {
-        missing.push(format!("yt-dlp (tentado: {})", ytdlp.display()));
-    }
-    if !executable_available(&ffplay) {
-        missing.push(format!("ffplay/ffmpeg (tentado: {})", ffplay.display()));
-    }
-    if missing.is_empty() {
+    if executable_available(&ytdlp) {
         return Ok(());
     }
     Err(format!(
-        "Ferramentas de áudio ausentes:\n  - {}\n\n\
+        "yt-dlp ausente no servidor (tentado: {}).\n\n\
          Instale no PATH ou rode scripts/setup-tools.ps1 (Windows) / scripts/setup-tools.sh (Linux)\n\
-         ou defina BENE_TOOLS_DIR apontando para a pasta com os binários.",
-        missing.join("\n  - ")
+         ou defina BENE_TOOLS_DIR / BENE_YTDLP.\n\
+         O player (ffplay) é no computador que roda o CLI, não na VM.",
+        ytdlp.display()
+    ))
+}
+
+/// Cliente remoto que escuta o stream precisa de ffplay (ou `--local-playback`).
+pub fn require_client_player() -> Result<(), String> {
+    let ffplay = ffplay();
+    if executable_available(&ffplay) {
+        return Ok(());
+    }
+    Err(format!(
+        "ffplay ausente neste PC (tentado: {}).\n\
+         Rode setup-tools no cliente, instale ffmpeg, ou use --local-playback.",
+        ffplay.display()
     ))
 }
