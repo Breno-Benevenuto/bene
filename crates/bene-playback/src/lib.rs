@@ -2,6 +2,7 @@ pub mod stream;
 
 use anyhow::{Context, Result};
 use bene_core::playback::Track;
+use bene_core::process;
 use bene_core::tools;
 use std::fs;
 use std::path::PathBuf;
@@ -18,7 +19,9 @@ pub fn play_track(track: &Track, offset_secs: u64) -> Result<()> {
         return play_file(&path, offset_secs);
     }
 
-    let status = Command::new(tools::ytdlp())
+    let mut dl = Command::new(tools::ytdlp());
+    process::hide_console(&mut dl);
+    let status = dl
         .args([
             "-x",
             "--audio-format",
@@ -54,9 +57,13 @@ fn play_file(path: &PathBuf, offset_secs: u64) -> Result<()> {
             "$p = New-Object -ComObject WMPlayer.OCX; $p.URL = '{}'; $p.controls.play()",
             p
         );
-        let status = Command::new("powershell")
+        let mut wmp = Command::new("powershell");
+        process::hide_console(&mut wmp);
+        let status = wmp
             .args([
                 "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
                 "-Command",
                 &format!("{ps}; while ($p.playState -eq 3) {{ Start-Sleep -Milliseconds 500 }}"),
             ])
@@ -66,11 +73,15 @@ fn play_file(path: &PathBuf, offset_secs: u64) -> Result<()> {
             return Ok(());
         }
         let p = path.to_string_lossy();
-        if Command::new("powershell")
+        let mut open = Command::new("powershell");
+        process::hide_console(&mut open);
+        if open
             .args([
                 "-NoProfile",
+                "-WindowStyle",
+                "Hidden",
                 "-Command",
-                &format!("Start-Process -FilePath '{p}' -Wait"),
+                &format!("Start-Process -FilePath '{p}' -WindowStyle Hidden -Wait"),
             ])
             .status()
             .map(|s| s.success())
@@ -84,7 +95,9 @@ fn play_file(path: &PathBuf, offset_secs: u64) -> Result<()> {
     }
     #[cfg(not(windows))]
     {
-        if Command::new(tools::ffplay())
+        let mut ff = Command::new(tools::ffplay());
+        process::hide_console(&mut ff);
+        if ff
             .args([
                 "-nodisp",
                 "-autoexit",

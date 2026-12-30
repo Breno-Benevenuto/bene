@@ -1,7 +1,50 @@
-# Snippet opcional para o perfil do PowerShell (atalho `b!` → bene)
-# Copie para $PROFILE ou importe: . "$env:LOCALAPPDATA\Programs\Bene\docs\profile-snippet-b.txt"
+# Bene — atalhos PowerShell (b!, b!play, …)
+# Instalação: marcado pelo instalador ou: . "$env:LOCALAPPDATA\Programs\Bene\docs\profile-snippet-b.txt"
+# Dev: . ".\docs\profile-snippet-b.txt"
+
+$BeneExe = $null
+
+if ($env:BENE_HOME) {
+    $cand = Join-Path $env:BENE_HOME "bene.exe"
+    if (Test-Path -LiteralPath $cand) { $BeneExe = $cand }
+}
+
+if (-not $BeneExe) {
+    $cand = Join-Path "$env:LOCALAPPDATA\Programs\Bene" "bene.exe"
+    if (Test-Path -LiteralPath $cand) { $BeneExe = $cand }
+}
+
+if (-not $BeneExe) {
+    $root = Split-Path $PSScriptRoot -Parent
+    foreach ($rel in @("bene.exe", "target\release\bene.exe", "target\debug\bene.exe")) {
+        $cand = Join-Path $root $rel
+        if (Test-Path -LiteralPath $cand) {
+            $BeneExe = $cand
+            break
+        }
+    }
+}
+
+if (-not $BeneExe) {
+    throw "bene.exe não encontrado. Instale o Bene ou compile com cargo build -p bene-cli."
+}
 
 function b! {
     param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Args)
-    & bene @Args
+    & $BeneExe @Args
 }
+
+function b!play {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Args)
+    & $BeneExe play @Args
+}
+
+function b!add {
+    param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Args)
+    & $BeneExe add @Args
+}
+
+# Exemplos (sem aspas):
+#   b!play nome da musica
+#   b! create Breno
+#   b! status

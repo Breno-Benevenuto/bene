@@ -558,8 +558,11 @@ async fn run_server_stream_loop(
 }
 
 fn play_stream_url(url: &str) -> Result<()> {
+    use bene_core::process;
     use std::process::Command;
-    let status = Command::new(tools::ffplay())
+    let mut cmd = Command::new(tools::ffplay());
+    process::hide_console(&mut cmd);
+    let status = cmd
         .args(["-nodisp", "-autoexit", "-loglevel", "quiet", url])
         .status()
         .context("ffplay (instale ffmpeg)")?;

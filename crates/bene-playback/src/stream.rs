@@ -1,7 +1,10 @@
 use anyhow::Context;
+use bene_core::process;
 use bene_core::tools;
+use std::collections::HashMap;
 use std::io::Write;
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
 use tokio::io::AsyncReadExt;
 use tokio::process::Command as TokioCommand;
 use tokio::sync::broadcast;
@@ -55,8 +58,16 @@ async fn pump_audio(
     pump_ffmpeg_from_offset(&direct, start_offset_secs, tx).await
 }
 
+fn stream_url_cache() -> &'static Mutex<HashMap<String, String>> {
+    static CACHE: OnceLock<Mutex<HashMap<String, String>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(HashMap::new()))
+}
+
 async fn pump_ytdlp_stdout(url: &str, tx: broadcast::Sender<Vec<u8>>) -> anyhow::Result<()> {
-    let mut child = TokioCommand::new(tools::ytdlp())
+    let mut child = TokioCommand::new(tools::ytdlp());
+    #[cfg(windows)]
+    child.creation_flags(process::CREATE_NO_WINDOW);
+    let mut child = child
         .args([
             "-f",
             "bestaudio",
@@ -86,7 +97,14 @@ async fn pump_ytdlp_stdout(url: &str, tx: broadcast::Sender<Vec<u8>>) -> anyhow:
 }
 
 fn resolve_direct_stream_url(webpage_url: &str) -> anyhow::Result<String> {
-    let out = Command::new(tools::ytdlp())
+    if let Ok(guard) = stream_url_cache().lock() {
+        if let Some(url) = guard.get(webpage_url) {
+            return Ok(url.clone());
+        }
+    }
+    let mut cmd = Command::new(tools::ytdlp());
+    process::hide_console(&mut cmd);
+    let out = cmd
         .args([
             "-f",
             "bestaudio/best",
@@ -106,7 +124,14 @@ fn resolve_direct_stream_url(webpage_url: &str) -> anyhow::Result<String> {
         .lines()
         .find(|l| !l.trim().is_empty())
         .context("URL vazia")?;
-    Ok(line.trim().to_string())
+    let direct = line.trim().to_string();
+    if let Ok(mut guard) = stream_url_cache().lock() {
+        if guard.len() > 64 {
+            guard.clear();
+        }
+        guard.insert(webpage_url.to_string(), direct.clone());
+    }
+    Ok(direct)
 }
 
 async fn pump_ffmpeg_from_offset(
@@ -115,7 +140,10 @@ async fn pump_ffmpeg_from_offset(
     tx: broadcast::Sender<Vec<u8>>,
 ) -> anyhow::Result<()> {
     let offset = start_offset_secs.to_string();
-    let mut child = TokioCommand::new(tools::ffmpeg())
+    let mut cmd = TokioCommand::new(tools::ffmpeg());
+    #[cfg(windows)]
+    cmd.creation_flags(process::CREATE_NO_WINDOW);
+    let mut child = cmd
         .args([
             "-nostdin",
             "-loglevel",
@@ -154,7 +182,9 @@ async fn pump_ffmpeg_from_offset(
 
 /// Toca bytes do broadcast no alto-falante da máquina (ffplay).
 pub fn play_pipe(mut rx: broadcast::Receiver<Vec<u8>>) -> anyhow::Result<()> {
-    let mut child = Command::new(tools::ffplay())
+    let mut cmd = Command::new(tools::ffplay());
+    process::hide_console(&mut cmd);
+    let mut child = cmd
         .args(["-nodisp", "-autoexit", "-loglevel", "quiet", "-"])
         .stdin(Stdio::piped())
         .stderr(Stdio::null())

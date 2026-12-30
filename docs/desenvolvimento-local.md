@@ -1,4 +1,4 @@
-# Desenvolvimento local e Oracle (v2)
+# Desenvolvimento local (v2 — LAN / servidor central)
 
 ## Modelo
 
@@ -86,7 +86,7 @@ cargo run -p bene-cli -- host   # guia completo
 cargo run -p bene-cli -- join CODIGO Amigo --api http://<IP-do-host>:8787
 ```
 
-Config separado (mesmo PC, dois perfis): `--config-dir /tmp/bene-guest`.
+Dois CLIs no mesmo usuário Windows compartilham `%AppData%\bene\`; para simular convidado, use outro PC na LAN ou outra conta Windows.
 
 ### Pause / resume sincronizado
 
@@ -97,7 +97,8 @@ O host pausa no segundo **X** → estado grava `paused_position_secs`. No `resum
 ```bash
 BENE_LAN=1 cargo run -p bene-server
 cargo run -p bene-cli -- create Host
-cargo run -p bene-cli --config-dir /tmp/bene-guest -- join CODIGO Guest --api http://<IP-LAN>:8787
+# Em outro PC (ou outro usuário Windows):
+cargo run -p bene-cli -- join CODIGO Guest --api http://<IP-LAN>:8787
 ```
 
 Use o IP LAN impresso no `create`, não `127.0.0.1`, no segundo perfil.
@@ -157,8 +158,22 @@ function b! { & "$PWD\b.cmd" @args }
 
 Depois: `b! play foo`, `b! host`, etc. Alternativa: `.\scripts\b.ps1 play foo`.
 
+## Performance (`play` / `resume`)
+
+| Caminho | Comportamento |
+|---------|----------------|
+| `play` com mesma busca recente | Cache em memória no servidor (metadados yt-dlp `-j`, até ~128 chaves) |
+| `resume` após `pause` | Servidor reinicia o encoder com **ffmpeg `-ss`** na posição salva; URLs diretas (`yt-dlp -g`) também ficam em cache por faixa |
+| Trade-off | Cache acelera re-busca e resume; URLs do YouTube expiram — em falha, o servidor resolve de novo. Pausa longa ainda encerra o pump (economia de CPU/banda) |
+
+## Janela de console (Windows)
+
+`listen-daemon`, **ffplay**, **yt-dlp** e **ffmpeg** são spawnados com `CREATE_NO_WINDOW` — nenhuma janela CMD deve ficar visível durante o áudio em segundo plano.
+
 ## API (resumo)
 
 - `POST /v1/parties/:code/play` — `{ "query": "..." }`
 - `POST /v1/parties/:code/control/pause|resume|…`
 - `GET /v1/parties/:code/stream?session=…` — áudio (membro da party)
+
+Segurança do modelo fino: [seguranca.md](seguranca.md)

@@ -23,8 +23,9 @@ A remoção de `%AppData%\bene\` acontece **somente** na **desinstalação** via
 2. Inclui `.tools\` com **yt-dlp** e **ffmpeg/ffplay** (baixados na **máquina de build** pelo mesmo fluxo de `scripts/setup-tools.ps1`).
 3. Registra o app em **Adicionar ou remover programas** e cria `unins000.exe` na pasta de instalação.
 4. Ajusta o **PATH do usuário** (`HKCU\Environment`): pasta de instalação + `.tools\ffmpeg\bin`.
-5. Define **`BENE_TOOLS_DIR`** apontando para `{app}\.tools`.
+5. Define **`BENE_HOME`** e **`BENE_TOOLS_DIR`** (`HKCU\Environment`).
 6. Atalhos opcionais no Menu Iniciar (e ícone na área de trabalho para o servidor, se marcado).
+7. Tarefa opcional (**marcada por padrão na primeira instalação**): adiciona um bloco idempotente ao `$PROFILE` que importa `docs\profile-snippet-b.txt` (`b!`, `b!play` → `bene.exe` instalado). Reinstalar atualiza o bloco sem duplicar funções.
 
 ## Como compilar o `bene-setup.exe`
 
@@ -55,14 +56,17 @@ Use **Adicionar ou remover programas → Bene** ou execute `unins000.exe` na pas
 
 - Pasta de instalação (`bene.exe`, `bened.exe`, `.tools\`, atalhos criados pelo instalador).
 - Entradas de PATH adicionadas pelo instalador.
-- Variável de usuário `BENE_TOOLS_DIR` (se definida pelo instalador).
+- Variáveis de usuário `BENE_HOME` e `BENE_TOOLS_DIR` (se definidas pelo instalador).
+- Bloco `Bene PowerShell helpers` no `$PROFILE` (se a tarefa foi marcada).
 - `%AppData%\bene\` (inclui `config.json` do CLI).
 
 **Não remove:** músicas, downloads ou outros arquivos do usuário fora dessas pastas.
 
-## Snippet `b!` (opcional)
+## Snippet `b!` / `b!play`
 
-Após instalar, veja `docs\profile-snippet-b.txt` na pasta de instalação para um alias PowerShell `b!` → `bene`.
+- Automático: marque a tarefa no assistente ou rode `powershell -File "{app}\scripts\install-profile-snippet.ps1" -AppDir "{app}"`.
+- Manual: `. "$env:LOCALAPPDATA\Programs\Bene\docs\profile-snippet-b.txt"` no `$PROFILE`.
+- Funções chamam `{app}\bene.exe` diretamente (`BENE_HOME`).
 
 ## Limitações / futuro
 

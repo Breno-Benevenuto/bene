@@ -4,5 +4,6 @@ pub mod id;
 pub mod limit;
 pub mod model;
 pub mod playback;
+pub mod process;
 pub mod session;
 pub mod tools;

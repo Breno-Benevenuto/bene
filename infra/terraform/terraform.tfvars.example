@@ -1,7 +1,0 @@
-# Copie para terraform.tfvars e ajuste.
-
-aws_region = "sa-east-1"
-
-# Opcional: alertas de orçamento (não bloqueia cobrança).
-# budget_email             = "voce@example.com"
-# monthly_budget_limit_usd = "5"

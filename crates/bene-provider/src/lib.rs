@@ -24,11 +24,3 @@ pub fn list() -> Vec<Status> {
         limitation: "Busca e stream via yt-dlp (mesmo modelo dos bots Discord). Requer yt-dlp no PATH.".into(),
     }]
 }
-
-fn command_exists(cmd: &str) -> bool {
-    std::process::Command::new(cmd)
-        .arg("--version")
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}

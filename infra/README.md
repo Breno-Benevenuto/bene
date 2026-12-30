@@ -1,25 +1,7 @@
-# Infraestrutura AWS (fase 1)
+# Infraestrutura
 
-Stack: **API Gateway HTTP** → **Lambda** `bene-http` → **DynamoDB**.
+**Hoje (v2 local):** uma VM ou PC do host com `bened` (`BENE_LAN=1` para festa na VPN/LAN). CLI fino nos convidados — ver [docs/desenvolvimento-local.md](../docs/desenvolvimento-local.md).
 
-Sem WebSocket — sync pelo CLI via comandos HTTP; “música atual” na fase 3 via `GET` agendado no fim da faixa.
+**Futuro:** Oracle Cloud + Supabase (Postgres), opcional Cloudflare Tunnel — ver [docs/arquitetura.md](../docs/arquitetura.md).
 
-Deploy: `infra/terraform/` ou `scripts/deploy-aws.ps1`.
-
-## Tabela DynamoDB `bene` (design)
-
-| PK | SK | Tipo | Descrição |
-| --- | --- | --- | --- |
-| `PARTY#<code>` | `META` | Party | metadados, host, TTL |
-| `PARTY#<code>` | `MEMBER#<sessionId>` | Member | participante |
-| `PARTY#<code>` | `CONN#<connId>` | Connection | legado WS (não usado) |
-| `SESSION#<id>` | `RATE#<minute>` | counter | rate limit |
-| `QUOTA#<yyyy-mm>` | `OPS` | counter | ops mensais |
-
-GSI1: `GSI1PK = CODE#<code>`, `GSI1SK = META`.
-
-TTL: atributo `expiresAt` em parties e janelas de rate.
-
-## Lambda
-
-- `bene-http` — `/health`, `/v1/parties/*`, `/v1/providers`
+O stack **AWS** (Terraform, Lambda, DynamoDB) foi **removido do repositório** em dez/2025. Se ainda houver recursos na sua conta AWS, apague-os no console ou recupere os scripts de um commit anterior ao merge da PR de limpeza.
