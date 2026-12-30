@@ -78,19 +78,9 @@ Validação (código, rate limit, host, payload) no **servidor Oracle**. O CLI n
 
 Modelo `QueueItem` e rotas HTTP atuais permanecem conceitualmente; persistência migra para **Postgres (Supabase)**.
 
-## Infra AWS (legado)
+## Infra AWS (removida do repo)
 
-O diretório `infra/terraform/` descreve o stack **anterior** (DynamoDB, Lambda, API Gateway). A decisão v2 é **destruir** esses recursos após backup do que for necessário.
-
-Procedimento (na máquina com credenciais `terraform-user` e state local):
-
-```powershell
-cd infra\terraform
-terraform init
-terraform destroy
-```
-
-**Não commitar** `terraform.tfstate`, `.terraform/`, `terraform.tfvars`.
+O stack Terraform/Lambda/DynamoDB foi **retirado do repositório** (dez/2025). Produção atual = `bene-server` local/LAN; futuro = Oracle + Supabase. Conta AWS com resíduos: apagar no console ou recuperar HCL de commits antigos.
 
 ## Custos
 
@@ -99,6 +89,6 @@ terraform destroy
 
 ## Conflitos / migração em código
 
-1. Implementar `bene-store` Postgres e deploy Oracle (fase de engenharia após docs).
-2. Código atual ainda usa Dynamo/local; produção AWS pode estar ativa até `terraform destroy` na conta do dono.
-3. Player local Windows (WMP) será substituído por cliente de stream no CLI.
+1. Implementar `bene-store` Postgres e deploy Oracle (fase futura).
+2. **Hoje:** `MemoryStore` + stream HTTP; CLI fino com `listen-daemon`.
+3. `--local-playback` (WMP/yt-dlp local) permanece legado para debug.

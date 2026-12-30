@@ -2,7 +2,7 @@
 
 CLI multiplataforma para parties musicais: convite por código, fila coletiva e **um stream** sincronizado (servidor resolve e envia áudio; cliente fino).
 
-**Stack:** Rust (workspace Cargo). Produção alvo: **Oracle Cloud** + **Supabase**. Infra **AWS** em `infra/terraform` é legado (não faz parte do caminho v2 após destroy).
+**Stack:** Rust (workspace Cargo). **Hoje:** `bene-server` na LAN/VPN (sem cloud no caminho quente). **Futuro:** Oracle + Supabase — ver [arquitetura](docs/arquitetura.md). Stack AWS foi removido do repositório.
 
 Documentação: [especificacao](docs/especificacao.md) · [arquitetura](docs/arquitetura.md) · [desenvolvimento local](docs/desenvolvimento-local.md) · [segurança](docs/seguranca.md)
 
@@ -19,9 +19,9 @@ $env:BENE_LAN = "1"   # opcional: festa na VPN/LAN
 .\b.cmd play nome da musica   # sem aspas; prompt volta (listen em segundo plano)
 ```
 
-**Usuário final:** instalador em [installer/windows/](installer/windows/) (`bene-setup.exe` via `scripts\build-installer.ps1`). Depois: `bened` + `bene create` como acima.
+**Usuário final:** instalador em [installer/windows/](installer/windows/) (`bene-setup.exe` via `scripts\build-installer.ps1`). O assistente pode marcar **atalhos b! / b!play no perfil do PowerShell** (idempotente) e define `BENE_HOME` / `BENE_TOOLS_DIR`. Depois: `bened` + `bene create` como acima.
 
-**Menos digitação (PowerShell):** copie [docs/profile-snippet-b.txt](docs/profile-snippet-b.txt) para o `$PROFILE`, ou use:
+**Menos digitação (PowerShell):** após instalar, abra um terminal novo e use `b!play nome da musica`; ou copie [docs/profile-snippet-b.txt](docs/profile-snippet-b.txt), ou:
 
 ```powershell
 .\scripts\b.ps1 play nome da musica

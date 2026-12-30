@@ -23,9 +23,6 @@ secrets.json
 *.tfstate
 *.tfstate.*
 *.tfstate.backup
-infra/terraform/.terraform/
-infra/terraform/*.tfvars
-!infra/terraform/terraform.tfvars.example
 .aws-sam/
 cdk.out/
 .serverless/

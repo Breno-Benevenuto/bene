@@ -1,32 +1,50 @@
-# Snippet opcional para o perfil do PowerShell (atalhos sem aspas em buscas)
-# Copie para $PROFILE ou importe: . "$env:LOCALAPPDATA\Programs\Bene\docs\profile-snippet-b.txt"
+# Bene — atalhos PowerShell (b!, b!play, …)
+# Instalação: marcado pelo instalador ou: . "$env:LOCALAPPDATA\Programs\Bene\docs\profile-snippet-b.txt"
+# Dev: . ".\docs\profile-snippet-b.txt"
 
-$BeneRoot = $env:BENE_HOME
-if (-not $BeneRoot) {
-    $BeneRoot = "$env:LOCALAPPDATA\Programs\Bene"
+$BeneExe = $null
+
+if ($env:BENE_HOME) {
+    $cand = Join-Path $env:BENE_HOME "bene.exe"
+    if (Test-Path -LiteralPath $cand) { $BeneExe = $cand }
 }
-$BeneCmd = Join-Path $BeneRoot "b.cmd"
-if (-not (Test-Path -LiteralPath $BeneCmd)) {
-    $RepoRoot = Split-Path -Parent $PSScriptRoot
-    $BeneCmd = Join-Path $RepoRoot "b.cmd"
+
+if (-not $BeneExe) {
+    $cand = Join-Path "$env:LOCALAPPDATA\Programs\Bene" "bene.exe"
+    if (Test-Path -LiteralPath $cand) { $BeneExe = $cand }
+}
+
+if (-not $BeneExe) {
+    $root = Split-Path $PSScriptRoot -Parent
+    foreach ($rel in @("bene.exe", "target\release\bene.exe", "target\debug\bene.exe")) {
+        $cand = Join-Path $root $rel
+        if (Test-Path -LiteralPath $cand) {
+            $BeneExe = $cand
+            break
+        }
+    }
+}
+
+if (-not $BeneExe) {
+    throw "bene.exe não encontrado. Instale o Bene ou compile com cargo build -p bene-cli."
 }
 
 function b! {
     param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Args)
-    & $BeneCmd @Args
+    & $BeneExe @Args
 }
 
 function b!play {
     param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Args)
-    & $BeneCmd play @Args
+    & $BeneExe play @Args
 }
 
 function b!add {
     param([Parameter(ValueFromRemainingArguments = $true)][string[]]$Args)
-    & $BeneCmd add @Args
+    & $BeneExe add @Args
 }
 
 # Exemplos (sem aspas):
 #   b!play nome da musica
 #   b! create Breno
-#   b! host
+#   b! status

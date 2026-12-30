@@ -6,148 +6,61 @@ Copie o bloco abaixo **integralmente** para um agente novo, sem contexto prévio
 
 ## Prompt de continuação (PT-BR)
 
-Você está trabalhando no repositório **BENE**: CLI multiplataforma para **parties musicais** no terminal. Participantes entram com código de convite, montam fila coletiva e **escutam um stream central** (Oracle Cloud), com estado da party no **Supabase (Postgres)**. Cloudflare Tunnel é **opcional** (HTTPS sem domínio próprio).
+Você está trabalhando no repositório **BENE**: CLI para **parties musicais**. Participantes entram com código, fila coletiva e **escutam o stream do `bene-server`** (yt-dlp + ffmpeg no host). Estado em **memória** hoje; **Supabase/Oracle** é alvo futuro.
 
-### Repositório e ambiente
+### Repositório
 
 - **GitHub:** `https://github.com/Breno-Benevenuto/bene` — branch **`master`**
-- **Workspace Rust (Cargo):** raiz `C:\Users\User\bene` (ou clone equivalente)
-- **Linguagem:** Rust 2021, workspace em `Cargo.toml` com crates em `crates/*`
-- **Documentação:** `README.md`, `docs/especificacao.md`, `docs/arquitetura.md`, `docs/custos.md`, `docs/deploy-aws-console.md`, `infra/terraform/README.md`
+- **Workspace Rust:** crates em `crates/*`
+- **Docs:** `README.md`, `docs/desenvolvimento-local.md`, `docs/arquitetura.md`, `docs/seguranca.md`, `docs/especificacao.md`
 
-### Produção alvo (v2)
-
-- **Oracle Cloud:** VM Always Free — `bene-server` evoluído (REST + **playback/encoder** yt-dlp/ffmpeg + stream HTTP).
-- **Supabase:** Postgres (parties, fila, playback); **Realtime** opcional para pause/skip entre clientes.
-- **Cloudflare (opcional):** Tunnel na VM — URL pública sem domínio próprio.
-- Ver **`docs/arquitetura.md`** e **`docs/custos.md`**.
-
-### AWS (legado — descomissionar)
-
-- Stack Terraform em `infra/terraform/` (API Gateway, Lambda, DynamoDB). **Não** é mais produção alvo.
-- Na máquina com `terraform.tfstate` e credenciais IAM: `cd infra\terraform` → `terraform destroy`.
-- Região histórica: `sa-east-1`. Não commitar state/tfvars.
-
-### Arquitetura (resumo v2)
+### Modelo atual (v2 local)
 
 ```
-CLI ──HTTPS──► [ Cloudflare Tunnel? ] ──► Oracle VM (API + stream)
-                    │                         │
-CLI ◄── Realtime? ──┴── Supabase Postgres ◄────┘
+PC host (bened, BENE_LAN=1) ──stream HTTP──► PCs com bene CLI (--listen / listen-daemon)
 ```
 
-- **Dev local:** `bene-server` + `MemoryStore`; player local legado até stream na Oracle.
-- **Config CLI:** `%AppData%/bene/config.json` (`apiBaseUrl` → URL da Oracle ou dev).
+- **Servidor:** `bene-server` / `bened` — API, resolve, pump de áudio, resume com `ffmpeg -ss`
+- **CLI:** HTTP fino; ffplay em `listen-daemon` (Windows sem console visível)
+- **LAN/VPN:** `BENE_LAN=1`, convidados `--api http://IP:8787`
+- **Windows:** `b.cmd`, instalador `installer/windows/`, snippet `b!` / `b!play`
 
-### Crates principais
+### Crates
 
 | Crate | Função |
 | --- | --- |
-| `bene-core` | Códigos, limites, modelos, sessão, playback (`Track`, fila FIFO) |
-| `bene-party` | Regras de party (host, rate limit, controles) |
-| `bene-store` | `MemoryStore` (local dev; Supabase/Postgres futuro) |
-| `bene-api` | Rotas Axum HTTP (`routes.rs`) |
-| `bene-provider` | Lista providers + `resolve_query` (yt-dlp) |
-| `bene-playback` | Download e reprodução local |
-| `bene-cli` | Binário `bene` |
-| `bene-server` | Binário `bened` — API local com memória |
+| `bene-core` | Códigos, limites, playback, `net` (bind LAN), `process` (spawn sem console) |
+| `bene-party` | Host, fila, pause/resume |
+| `bene-store` | `MemoryStore` |
+| `bene-api` | Axum + stream |
+| `bene-provider` | yt-dlp resolve + cache |
+| `bene-playback` | Pump, ffplay pipe |
+| `bene-cli` | `bene`, `listen-daemon` |
+| `bene-server` | `bened` |
 
-### Infra como código
+### AWS
 
-- **Terraform HCL versionado:** `infra/terraform/*.tf`
-- **State:** **local** no disco do desenvolvedor (não commitar `*.tfstate`, `.terraform/`)
-- **Segredos:** não commitar `terraform.tfvars` (usar `terraform.tfvars.example`), `.env`, chaves
-- **Scripts:** `scripts/build-lambda.ps1`, `scripts/build-lambda-placeholder.ps1`, `scripts/deploy-aws.ps1`
-- Após novas rotas na API ou mudanças de infra: `terraform plan/apply` em `infra/terraform`
+**Removido do repo.** Não há Terraform/Lambda no tree. Não reintroduzir no caminho quente.
 
-### Rotas HTTP atuais (`bene-api`)
-
-- `GET /health`
-- `GET /v1/providers`
-- `POST /v1/parties` — criar
-- `POST /v1/parties/{code}/join` | `leave`
-- `GET /v1/parties/{code}` — estado + playback + fila
-- `POST /v1/parties/{code}/play` — host toca já (corpo `{ track }`)
-- `POST /v1/parties/{code}/queue` — qualquer membro enfileira
-- `POST /v1/parties/{code}/control/{action}` — `play`, `pause`, `resume`, `skip`, `stop`
-
-### O que já foi feito (fases 1–2 + parcial 3–4)
-
-**Fase 1 — Fundação:** workspace Rust, CLI base, `bene-server`, `bene-api`, Lambda stub, Terraform stack HTTP + Dynamo.
-
-**Fase 2 — Parties:** criar/entrar/sair, códigos, host, membros, DynamoDB, sem WebSocket.
-
-**Fase 3 (parcial) — Fila e busca:**
-
-- Fila FIFO em `playback.queue`; `bene add`, `bene queue`, `POST …/queue`
-- `bene search`, `bene providers`
-- Host: `bene play <busca>` (resolve + toca), `bene play` sem args (sincroniza ou `control/play` na fila)
-- `pause` / `resume` / `skip` na API e CLI
-
-**Fase 4 (parcial) — Player:**
-
-- `bene-playback`: download yt-dlp + player local (WMP no Windows)
-- CLI bloqueia até o fim da faixa; timer ao terminar **ainda não** chama skip/auto-advance automático no servidor (só mensagem ao usuário)
-
-### Próximo trabalho (fase 4+ e operação)
-
-Priorize conforme o produto em `docs/especificacao.md`:
-
-1. **Auto-advance ao fim da faixa:** ao terminar localmente, host (ou política definida) deve `skip` ou `control/play` via API — hoje é manual.
-2. **Volume local** independente por máquina (não na API).
-3. **Remover item da fila** (rota + comando CLI) — não implementado.
-4. **TUI** (fase 5): interface interativa no terminal.
-5. **Deploy Lambda Rust real:** `.\scripts\build-lambda.ps1` → `dist/bene-http.zip` → `terraform apply`.
-6. **Terraform apply** se adicionar rotas (ex. `DELETE …/queue/{id}`, `now-playing`, etc.).
-7. **Melhorias player:** seek real com offset (hoje offset em `play_file` é sleep grosso), ffmpeg, cross-platform.
-8. **Spotify:** só metadados + mirror futuro; não contornar DRM.
-
-### Como construir e testar localmente
-
-**Pré-requisitos:** Rust stable (`rustup`), yt-dlp no PATH, Windows: MSVC ou MinGW.
+### Testes
 
 ```powershell
-cd C:\Users\User\bene
 cargo test --workspace
-cargo run -p bene-server
+.\b.cmd host   # terminal A
+.\b.cmd play nome da musica   # terminal B
 ```
 
-Em outro terminal:
+### Regras
 
-```powershell
-cargo run -p bene-cli -- config nickname SeuNome
-cargo run -p bene-cli -- create
-cargo run -p bene-cli -- join ABCDE
-cargo run -p bene-cli -- members
-cargo run -p bene-cli -- add "nome da musica"
-cargo run -p bene-cli -- queue
-cargo run -p bene-cli -- play "busca host"
-cargo run -p bene-cli -- play
-```
+- Não commitar segredos, `.tools/`, tfstate
+- Diff mínimo; `cargo test --workspace` antes de PR
 
-Variável opcional: `BENE_ADDR=127.0.0.1:8787` (servidor local).
+### Próximos passos produto
 
-**API remota:**
-
-```powershell
-cargo run -p bene-cli -- --api https://9cuaa194ff.execute-api.sa-east-1.amazonaws.com/prod status
-```
-
-### Regras do usuário (obrigatório)
-
-- **Nunca** commitar segredos: `.env`, `terraform.tfvars`, `*.tfstate`, `.terraform/`, `dist/` (artefatos), chaves PEM, credentials.
-- Commits só quando pedido; mensagens claras; usar **git config global** do usuário (email: **brenobenevenuto@gmail.com** — não alterar `git config` do repositório sem pedido).
-- Push para `origin/master` após mudanças aprovadas.
-- Diff mínimo; seguir convenções existentes nos crates.
-
-### Tarefa sugerida para este agente
-
-1. Ler `docs/arquitetura.md` e `crates/bene-party` + `crates/bene-cli/src/main.rs`.
-2. Implementar o próximo item de maior valor (ex. auto-advance no host ao fim da faixa, ou remoção da fila).
-3. `cargo test --workspace` e smoke manual com `bene-server`.
-4. Se mudar contrato HTTP ou Lambda: atualizar Terraform se necessário, documentar em `docs/arquitetura.md`.
-5. Commit + push seguro para `master` quando o usuário pedir.
+1. Postgres/Supabase store
+2. Deploy Oracle (opcional)
+3. TUI, remoção de item da fila, etc. (`docs/especificacao.md`)
 
 ---
 
-*Gerado para handoff entre sessões de agente.*
+*Handoff entre sessões de agente.*

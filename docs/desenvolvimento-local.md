@@ -1,4 +1,4 @@
-# Desenvolvimento local e Oracle (v2)
+# Desenvolvimento local (v2 — LAN / servidor central)
 
 ## Modelo
 

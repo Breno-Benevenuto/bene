@@ -48,6 +48,7 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Atalho na área de trabalho para iniciar o servidor ({#MyServerExe})"; GroupDescription: "Atalhos:"; Flags: unchecked
+Name: "powershellprofile"; Description: "Adicionar atalhos b! / b!play ao perfil do PowerShell (idempotente)"; GroupDescription: "Atalhos:"; Flags: checkedonce
 Name: "repairmode"; Description: "Modo reparo: instalar só o que falta (não substituir binários nem .tools já presentes)"; GroupDescription: "Instalação:"; Flags: unchecked
 
 [Files]
@@ -56,11 +57,19 @@ Source: "{#StagingDir}\{#MyAppExe}"; DestDir: "{app}"; Flags: ignoreversion; Che
 Source: "{#StagingDir}\{#MyServerExe}"; DestDir: "{app}"; Flags: ignoreversion; Check: not IsRepairMode
 Source: "{#StagingDir}\.tools\*"; DestDir: "{app}\.tools"; Flags: ignoreversion recursesubdirs createallsubdirs; Check: not IsRepairMode
 Source: "..\..\docs\profile-snippet-b.txt"; DestDir: "{app}\docs"; Flags: ignoreversion promptifolder; DestName: "profile-snippet-b.txt"; Check: not IsRepairMode
+Source: "..\..\scripts\install-profile-snippet.ps1"; DestDir: "{app}\scripts"; Flags: ignoreversion; Check: not IsRepairMode
 ; Modo reparo
 Source: "{#StagingDir}\{#MyAppExe}"; DestDir: "{app}"; Flags: onlyifdoesntexist; Check: IsRepairMode
 Source: "{#StagingDir}\{#MyServerExe}"; DestDir: "{app}"; Flags: onlyifdoesntexist; Check: IsRepairMode
 Source: "{#StagingDir}\.tools\*"; DestDir: "{app}\.tools"; Flags: onlyifdoesntexist recursesubdirs createallsubdirs; Check: IsRepairMode
 Source: "..\..\docs\profile-snippet-b.txt"; DestDir: "{app}\docs"; Flags: onlyifdoesntexist; DestName: "profile-snippet-b.txt"; Check: IsRepairMode
+Source: "..\..\scripts\install-profile-snippet.ps1"; DestDir: "{app}\scripts"; Flags: onlyifdoesntexist; Check: IsRepairMode
+
+[Run]
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\install-profile-snippet.ps1"" -AppDir ""{app}"""; Tasks: powershellprofile; StatusMsg: "Configurando atalhos b! no PowerShell..."; Flags: runhidden waituntilterminated; Check: not IsRepairMode
+
+[UninstallRun]
+Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\scripts\install-profile-snippet.ps1"" -AppDir ""{app}"" -Uninstall"; RunOnceId: "BeneRemoveProfile"; Flags: runhidden waituntilterminated
 
 [Icons]
 Name: "{group}\Bene — servidor (bened)"; Filename: "{app}\{#MyServerExe}"
@@ -69,7 +78,8 @@ Name: "{group}\Desinstalar {#MyAppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\Bene — servidor"; Filename: "{app}\{#MyServerExe}"; Tasks: desktopicon
 
 [Registry]
-; BENE_TOOLS_DIR garante yt-dlp/ffplay mesmo se o CWD não for a pasta de instalação.
+; BENE_HOME / BENE_TOOLS_DIR: bene.exe e yt-dlp/ffplay mesmo fora da pasta de instalação.
+Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "BENE_HOME"; ValueData: "{app}"; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "BENE_TOOLS_DIR"; ValueData: "{app}\.tools"; Flags: uninsdeletevalue
 
 ; Só na desinstalação explícita (Adicionar/remover programas ou unins000.exe) — NUNCA ao rodar o setup de novo.

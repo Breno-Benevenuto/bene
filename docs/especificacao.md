@@ -1,5 +1,7 @@
 # Especificação BENE
 
+> **Nota (dez/2025):** implementação atual prioriza **`bene-server` + stream HTTP + CLI fino** (LAN/VPN). Seções que citam **AWS Lambda / API Gateway / DynamoDB** descrevem o protótipo legado removido do repositório; veja `docs/arquitetura.md` e `docs/desenvolvimento-local.md` para o modelo vigente.
+
 Texto recebido para versionamento. O trecho começa no meio da lista de controles de reprodução; as seções anteriores não vieram nesta mensagem.
 
 ## Controles de reprodução (trecho inicial)
