@@ -44,6 +44,23 @@ Saída: `installer\windows\out\bene-setup.exe`
 
 Se o Inno não estiver instalado, o script ainda monta `installer\windows\staging\` e sai com código `2`.
 
+## Publicar release no GitHub (mantenedores)
+
+1. Atualize a versão em `Cargo.toml` (`[workspace.package].version`) se necessário e faça merge na `master`.
+2. Crie e envie uma tag semver com prefixo `v`:
+
+   ```bash
+   git tag v0.1.0
+   git push origin v0.1.0
+   ```
+
+3. O workflow [`.github/workflows/release.yml`](../../.github/workflows/release.yml) compila `bene-setup.exe` no Windows, cria/atualiza o **GitHub Release** para a tag e anexa o instalador.
+4. Artefatos locais (`installer/windows/staging/`, `installer/windows/out/`) **não** entram no git — só no release.
+
+## Baixar para uso (usuários finais)
+
+Abra **[Releases](https://github.com/Breno-Benevenuto/bene/releases)** no GitHub, escolha a versão desejada e baixe **`bene-setup.exe`**. Execute o instalador e reinicie o terminal (PATH + `BENE_HOME`).
+
 ### Assinatura de código
 
 Este repositório **não** assina o executável. Windows SmartScreen pode avisar em downloads não assinados. Para distribuição pública, use um certificado Authenticode e assine `bene-setup.exe` (e opcionalmente os binários Rust) após o build.
@@ -70,7 +87,7 @@ Use **Adicionar ou remover programas → Bene** ou execute `unins000.exe` na pas
 
 ## Limitações / futuro
 
-- **macOS / Linux:** instaladores ainda não inclusos; use `cargo run` ou binários manuais + `scripts/setup-tools.sh`.
+- **macOS / Linux:** [installer/macos/README.md](../macos/README.md) e [installer/linux/README.md](../linux/README.md) (tarball + `install.sh`).
 - **Atualização:** rode um novo `bene-setup.exe` por cima (config preservado). Desinstalar só se quiser limpar `%AppData%\bene\`.
 - **yt-dlp/ffmpeg:** versões fixadas no momento do build do instalador; para versões mais novas, recompile o instalador.
 
