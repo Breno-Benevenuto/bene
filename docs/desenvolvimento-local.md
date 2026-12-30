@@ -7,6 +7,17 @@
 | **Servidor** (`bene-server`, ex. Oracle ou PC do host) | Party, yt-dlp, **stream HTTP**, encoder com **ffmpeg** no `resume` |
 | **CLI** (outro PC) | Comandos + **ffplay** no stream (padrão) |
 
+## Instalação Windows (usuário final)
+
+Para quem **não** desenvolve com Rust: use o instalador gerado a partir de `installer/windows/` (veja [installer/windows/README.md](../installer/windows/README.md)).
+
+- Baixe ou compile `bene-setup.exe` (`.\scripts\build-installer.ps1` no Windows).
+- Instala em `%LocalAppData%\Programs\Bene` (sem pedir administrador).
+- Inclui `bene`, `bened` e `.tools\` (yt-dlp + ffmpeg) no PATH do usuário.
+- Rodar o instalador de novo **atualiza** binários/ferramentas e **preserva** `%AppData%\bene\` (modo reparo opcional). Só a **desinstalação** apaga o config.
+
+Depois de instalar: `bened` em um terminal, `bene create` em outro. Snippet opcional `b!` em `docs/profile-snippet-b.txt` (copiado para a pasta de instalação).
+
 ## Ferramentas
 
 **VM / servidor:** **yt-dlp** + **ffmpeg** (`.tools/` ou PATH). O `ffmpeg` reinicia o áudio na posição correta após `pause` do host. Na máquina que roda o servidor no modo dev, **ffplay** toca nos alto-falantes locais do host.
@@ -101,6 +112,50 @@ Use o IP LAN impresso no `create`, não `127.0.0.1`, no segundo perfil.
 | `--local-playback` | Player local, sem stream |
 
 Depois de `play` ou `resume`, o CLI sobe um processo `listen-daemon` (PID em `listen.pid` no config do bene). `pause`, `skip` ou nova faixa encerram o daemon anterior; `resume`/`skip` com faixa ativa sobem outro.
+
+## Uso rápido (Windows)
+
+Build único (CLI + servidor):
+
+```powershell
+cargo build --release -p bene-cli -p bene-server
+```
+
+Na raiz do repo, sem `cargo run`:
+
+```powershell
+.\b.cmd play "música"
+.\b.cmd create MeuNick
+.\b.cmd join CODIGO Convidado
+.\b.cmd pause
+```
+
+O `b.cmd` usa `target\release\bene.exe` se existir; senão `target\debug\bene.exe`. O mesmo vale para o servidor (`.\b.cmd host` → `bened.exe`).
+
+`play` devolve o prompt na hora; o áudio segue em segundo plano até `pause` ou término da faixa.
+
+**Servidor (áudio na máquina):**
+
+```powershell
+.\b.cmd host
+```
+
+Para festa VPN/LAN (amigos usam `--api http://SEU_IP:8787`), na **mesma janela**:
+
+```powershell
+$env:BENE_LAN = "1"
+.\b.cmd host
+```
+
+Com `BENE_LAN=1`, o launcher define `BENE_ADDR=0.0.0.0:8787` se você ainda não tiver `BENE_ADDR` (alinha à tabela **Endereço do servidor** acima).
+
+**PowerShell (menos digitação):** no perfil ou na sessão:
+
+```powershell
+function b! { & "$PWD\b.cmd" @args }
+```
+
+Depois: `b! play foo`, `b! host`, etc. Alternativa: `.\scripts\b.ps1 play foo`.
 
 ## API (resumo)
 
