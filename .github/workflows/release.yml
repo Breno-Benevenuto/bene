@@ -1,9 +1,17 @@
+# Build Windows installer and publish a GitHub Release.
+# Triggered by version tags (v*) or by release-on-master.yml via workflow_call.
 name: Release
 
 on:
   push:
     tags:
       - "v*"
+  workflow_call:
+    inputs:
+      tag:
+        description: "Git tag to build (e.g. v0.1.1); defaults to the triggering ref"
+        required: false
+        type: string
 
 permissions:
   contents: write
@@ -13,15 +21,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@master
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: dtolnay/rust-toolchain@stable
+
       - run: cargo test --workspace
 
   windows-installer:
+    needs: test
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
 
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Install Inno Setup
         run: choco install innosetup -y
@@ -43,6 +58,7 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
           files: installer/windows/out/bene-setup.exe
           generate_release_notes: true
           draft: false
