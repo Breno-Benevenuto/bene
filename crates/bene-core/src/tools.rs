@@ -5,11 +5,20 @@ pub fn tools_dir_display() -> String {
     tools_dir().display().to_string()
 }
 
-/// Pasta de binários empacotados (ex.: `.tools/` na raiz do deploy).
+/// Pasta de binários empacotados (ex.: `.tools/` na raiz do deploy ou ao lado do `.exe` instalado).
 fn tools_dir() -> PathBuf {
-    std::env::var("BENE_TOOLS_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| PathBuf::from(".tools"))
+    if let Ok(p) = std::env::var("BENE_TOOLS_DIR") {
+        return PathBuf::from(p);
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            let beside = parent.join(".tools");
+            if beside.is_dir() {
+                return beside;
+            }
+        }
+    }
+    PathBuf::from(".tools")
 }
 
 fn exe_ext() -> &'static str {
@@ -103,7 +112,43 @@ pub fn require_client_player() -> Result<(), String> {
     }
     Err(format!(
         "ffplay ausente neste PC (tentado: {}).\n\
-         Rode setup-tools no cliente, instale ffmpeg, ou use --local-playback.",
+         Rode setup-tools no cliente, instale ffmpeg, ou use --local-playback.\n\
+         Instalação Windows: instalador em installer/windows/ (pasta `.tools` ao lado do executável).",
         ffplay.display()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tools_dir_uses_bene_tools_dir_env() {
+        let key = "BENE_TOOLS_DIR";
+        let prev = std::env::var(key).ok();
+        std::env::set_var(key, "/tmp/bene-tools-test");
+        assert_eq!(tools_dir_display(), "/tmp/bene-tools-test");
+        match prev {
+            Some(v) => std::env::set_var(key, v),
+            None => std::env::remove_var(key),
+        }
+    }
+
+    #[test]
+    fn resolve_executable_prefers_env_override_when_file_exists() {
+        let key = "BENE_YTDLP";
+        let prev = std::env::var(key).ok();
+        let dir = std::env::temp_dir().join("bene-tools-test");
+        std::fs::create_dir_all(&dir).expect("temp dir");
+        let fake = dir.join("ytdlp.exe");
+        std::fs::write(&fake, b"").expect("temp file");
+        std::env::set_var(key, &fake);
+        let p = ytdlp();
+        assert_eq!(p, fake);
+        std::fs::remove_file(&fake).ok();
+        match prev {
+            Some(v) => std::env::set_var(key, v),
+            None => std::env::remove_var(key),
+        }
+    }
 }
