@@ -112,7 +112,7 @@ Use o IP LAN impresso no `create`, não `127.0.0.1`, no segundo perfil.
 | `--foreground` / `--wait` | Mantém o terminal bloqueado no loop de áudio (debug) |
 | `--local-playback` | Player local, sem stream |
 
-Depois de `play` ou `resume`, o CLI sobe um processo `listen-daemon` (PID em `listen.pid` no config do bene). `pause`, `skip` ou nova faixa encerram o daemon anterior; `resume`/`skip` com faixa ativa sobem outro.
+Depois de `create`, `join` (sem `--no-listen`), `play` ou `resume`, o CLI garante um `listen-daemon` (PID em `listen.pid`). O daemon fica em polling quando não há faixa. `pause` e `leave` encerram o daemon; `resume`/`play` reutilizam o PID se ainda estiver vivo.
 
 ## Uso rápido (Windows)
 

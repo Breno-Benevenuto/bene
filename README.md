@@ -74,6 +74,8 @@ bene host
 # (`bene host` imprime: bene join CODIGO --api http://SEU_IP:8787)
 ```
 
+Após `create` (e `join` com escuta ativa), o CLI sobe o `listen-daemon` em segundo plano — já fica aguardando música; `pause` encerra o daemon e `resume`/`play` religam sem reiniciar se o processo ainda existir.
+
 **PC do convidado:**
 
 ```powershell
