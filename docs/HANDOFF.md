@@ -10,7 +10,7 @@ Você está trabalhando no repositório **BENE**: CLI para **parties musicais**.
 
 ### Repositório
 
-- **GitHub:** `https://github.com/Breno-Benevenuto/bene` — branch **`master`**
+- **GitHub:** `https://github.com/Breno-Benevenuto/party-queue` — branch **`master`**
 - **Workspace Rust:** crates em `crates/*`
 - **Docs:** `README.md`, `docs/desenvolvimento-local.md`, `docs/arquitetura.md`, `docs/seguranca.md`, `docs/especificacao.md`
 

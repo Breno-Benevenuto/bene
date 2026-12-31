@@ -12,7 +12,7 @@
 
 #define MyAppName "Bene"
 #define MyAppPublisher "Breno Benevenuto"
-#define MyAppURL "https://github.com/Breno-Benevenuto/bene"
+#define MyAppURL "https://github.com/Breno-Benevenuto/party-queue"
 #define MyAppExe "bene.exe"
 #define MyServerExe "bened.exe"
 
